@@ -2,4632 +2,2401 @@
 
 /* =========================================================
    ORANGE STORE POS
-   نظام كاشير وإدارة محل
    ========================================================= */
 
-const KEY = "orange_store_pos_v2";
+const DB_KEY = "ORANGE_STORE_POS_DATA";
+const PASS_KEY = "ORANGE_STORE_ADMIN_PASSWORD";
 
-const defaults = {
-  settings: {
-    storeName: "ORANGE STORE",
-    phone: "01005859161",
-    address: "المحل الرئيسي",
-    currency: "ج.م",
-    logo: "",
-    accent: "#ff7a00",
-    invoiceFooter: "شكراً لتعاملكم معنا",
-    adminPassword: "1234",
-    tax: 0
-  },
-
-  products: [
-    {
-      id: 1,
-      name: "iPhone 13",
-      category: "هواتف",
-      price: 18500,
-      stock: 5
-    },
-    {
-      id: 2,
-      name: "Samsung A55",
-      category: "هواتف",
-      price: 14500,
-      stock: 8
-    },
-    {
-      id: 3,
-      name: "شاحن سريع 25W",
-      category: "إكسسوارات",
-      price: 550,
-      stock: 20
-    },
-    {
-      id: 4,
-      name: "كابل Type-C",
-      category: "إكسسوارات",
-      price: 180,
-      stock: 30
-    },
-    {
-      id: 5,
-      name: "سماعة Bluetooth",
-      category: "إكسسوارات",
-      price: 850,
-      stock: 12
-    }
-  ],
-
-  customers: [],
-  invoices: [],
-  expenses: [],
-  cart: []
-};
-
-/* =========================================================
-   أدوات عامة
-   ========================================================= */
-
-const $ = selector => document.querySelector(selector);
-
-const $$ = selector =>
-  [...document.querySelectorAll(selector)];
+const DEFAULT_PASSWORD = "1234";
 
 let currentPage = "dashboard";
+let cart = [];
+let editingProductId = null;
+
 
 /* =========================================================
-   نسخ البيانات الافتراضية
+   DATA
    ========================================================= */
 
-function cloneDefaults() {
-  return JSON.parse(JSON.stringify(defaults));
-}
+const defaultData = {
+    products: [
+        {
+            id: 1,
+            name: "iPhone 15",
+            category: "هواتف",
+            price: 35000,
+            stock: 5
+        },
+        {
+            id: 2,
+            name: "Samsung Galaxy A55",
+            category: "هواتف",
+            price: 18000,
+            stock: 8
+        },
+        {
+            id: 3,
+            name: "شاحن سريع 33W",
+            category: "شحن",
+            price: 450,
+            stock: 20
+        },
+        {
+            id: 4,
+            name: "سماعة Bluetooth",
+            category: "سماعات",
+            price: 850,
+            stock: 12
+        }
+    ],
 
-/* =========================================================
-   دمج البيانات القديمة مع البيانات الجديدة
-   ========================================================= */
+    customers: [],
 
-function normalizeDB(data) {
-  const base = cloneDefaults();
+    invoices: [],
 
-  if (!data || typeof data !== "object") {
-    return base;
-  }
-
-  const result = {
-    ...base,
-    ...data,
+    expenses: [],
 
     settings: {
-      ...base.settings,
-      ...(data.settings || {})
-    },
-
-    products: Array.isArray(data.products)
-      ? data.products
-      : [],
-
-    customers: Array.isArray(data.customers)
-      ? data.customers
-      : [],
-
-    invoices: Array.isArray(data.invoices)
-      ? data.invoices
-      : [],
-
-    expenses: Array.isArray(data.expenses)
-      ? data.expenses
-      : [],
-
-    cart: Array.isArray(data.cart)
-      ? data.cart
-      : []
-  };
-
-  /* إصلاح الفواتير القديمة التي تحتوي على undefined */
-  result.invoices = result.invoices.map((invoice, index) => {
-
-    const id =
-      invoice.id ||
-      Date.now() + index;
-
-    const no =
-      invoice.no &&
-      invoice.no !== "undefined" &&
-      invoice.no !== "null"
-        ? String(invoice.no)
-        : String(id).slice(-6);
-
-    return {
-      ...invoice,
-      id,
-      no,
-      customer: invoice.customer || "عميل نقدي",
-      phone: invoice.phone || "",
-      items: Array.isArray(invoice.items)
-        ? invoice.items
-        : [],
-      total: Number(invoice.total || 0),
-      date: invoice.date || new Date().toISOString()
-    };
-  });
-
-  return result;
-}
-
-/* =========================================================
-   تحميل قاعدة البيانات
-   ========================================================= */
-
-function load() {
-
-  try {
-
-    const raw =
-      localStorage.getItem(KEY);
-
-    if (!raw) {
-      return cloneDefaults();
+        storeName: "ORANGE STORE",
+        phone: "",
+        address: "",
+        currency: "ج.م",
+        accent: "#ff7a00"
     }
-
-    return normalizeDB(
-      JSON.parse(raw)
-    );
-
-  } catch (error) {
-
-    console.error(
-      "Database load error:",
-      error
-    );
-
-    return cloneDefaults();
-  }
-}
-
-/* =========================================================
-   حفظ قاعدة البيانات
-   ========================================================= */
-
-function save() {
-
-  try {
-
-    localStorage.setItem(
-      KEY,
-      JSON.stringify(db)
-    );
-
-    return true;
-
-  } catch (error) {
-
-    console.error(
-      "Database save error:",
-      error
-    );
-
-    toast(
-      "تعذر حفظ البيانات"
-    );
-
-    return false;
-  }
-}
-
-/* =========================================================
-   قاعدة البيانات الحالية
-   ========================================================= */
-
-let db = load();
-
-/* =========================================================
-   العملة
-   ========================================================= */
-
-function money(value) {
-
-  const number =
-    Number(value || 0);
-
-  return `${number.toLocaleString("ar-EG")} ${db.settings.currency || "ج.م"}`;
-}
-
-/* =========================================================
-   حماية HTML
-   ========================================================= */
-
-function esc(value = "") {
-
-  return String(value).replace(
-    /[&<>"']/g,
-    char => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    }[char])
-  );
-}
-
-/* =========================================================
-   Toast
-   ========================================================= */
-
-function toast(message) {
-
-  const element = $("#toast");
-
-  if (!element) return;
-
-  element.textContent =
-    message;
-
-  element.className =
-    "show";
-
-  setTimeout(() => {
-    element.className = "";
-  }, 2300);
-}
-
-/* =========================================================
-   Modal
-   ========================================================= */
-
-function modal(title, body) {
-
-  $("#modalTitle").textContent =
-    title;
-
-  $("#modalBody").innerHTML =
-    body;
-
-  $("#modal").classList.remove(
-    "hidden"
-  );
-}
-
-function closeModal() {
-
-  $("#modal").classList.add(
-    "hidden"
-  );
-}
-
-$("#modalClose").onclick =
-  closeModal;
-
-$("#modal").onclick = event => {
-
-  if (
-    event.target.id === "modal"
-  ) {
-    closeModal();
-  }
 };
 
-/* =========================================================
-   التنقل
-   ========================================================= */
 
-function nav() {
+function loadData() {
 
-  $$("#nav .nav-btn")
-    .forEach(button => {
+    try {
 
-      button.onclick = () => {
+        const saved = localStorage.getItem(DB_KEY);
 
-        currentPage =
-          button.dataset.page;
+        if (saved) {
+            return {
+                ...defaultData,
+                ...JSON.parse(saved)
+            };
+        }
 
-        render();
-      };
+    } catch (error) {
 
-    });
+        console.error(error);
+
+    }
+
+    return structuredClone(defaultData);
 }
 
+
+let db = loadData();
+
+
+function saveData() {
+
+    localStorage.setItem(
+        DB_KEY,
+        JSON.stringify(db)
+    );
+
+}
+
+
 /* =========================================================
-   التطبيق الرئيسي
+   PASSWORD
    ========================================================= */
 
-function render() {
+function getPassword() {
 
-  const titles = {
+    return localStorage.getItem(PASS_KEY)
+        || DEFAULT_PASSWORD;
+
+}
+
+
+function setPassword(password) {
+
+    localStorage.setItem(
+        PASS_KEY,
+        password
+    );
+
+}
+
+
+/* =========================================================
+   LOGIN
+   ========================================================= */
+
+const loginScreen =
+    document.getElementById("loginScreen");
+
+const app =
+    document.getElementById("app");
+
+const lockScreen =
+    document.getElementById("lockScreen");
+
+
+function login() {
+
+    const input =
+        document.getElementById("loginPassword");
+
+    const error =
+        document.getElementById("loginError");
+
+    if (input.value === getPassword()) {
+
+        loginScreen.classList.add("hidden");
+
+        app.classList.remove("hidden");
+
+        input.value = "";
+
+        renderPage();
+
+    } else {
+
+        error.textContent =
+            "❌ كلمة المرور غير صحيحة";
+
+        input.value = "";
+
+    }
+
+}
+
+
+document
+    .getElementById("loginBtn")
+    .addEventListener("click", login);
+
+
+document
+    .getElementById("loginPassword")
+    .addEventListener("keydown", e => {
+
+        if (e.key === "Enter") {
+            login();
+        }
+
+    });
+
+
+/* =========================================================
+   LOCK
+   ========================================================= */
+
+document
+    .getElementById("lockBtn")
+    .addEventListener("click", () => {
+
+        lockScreen.classList.remove("hidden");
+
+        document
+            .getElementById("unlockPassword")
+            .focus();
+
+    });
+
+
+document
+    .getElementById("unlockBtn")
+    .addEventListener("click", () => {
+
+        const input =
+            document.getElementById("unlockPassword");
+
+        const error =
+            document.getElementById("unlockError");
+
+        if (input.value === getPassword()) {
+
+            lockScreen.classList.add("hidden");
+
+            input.value = "";
+
+            error.textContent = "";
+
+        } else {
+
+            error.textContent =
+                "❌ كلمة المرور غير صحيحة";
+
+            input.value = "";
+
+        }
+
+    });
+
+
+/* =========================================================
+   NAVIGATION
+   ========================================================= */
+
+const titles = {
 
     dashboard: "الرئيسية",
-    sales: "المبيعات والكاشير",
+
+    sales: "الكاشير",
+
     products: "المنتجات والمخزون",
+
     customers: "العملاء",
+
     invoices: "الفواتير",
+
     expenses: "المصروفات",
+
     reports: "التقارير",
+
     settings: "الإعدادات"
 
-  };
+};
 
-  $("#pageTitle").textContent =
-    titles[currentPage] ||
-    "الرئيسية";
 
-  $$("#nav .nav-btn")
+document
+    .querySelectorAll(".nav-btn")
     .forEach(button => {
 
-      button.classList.toggle(
-        "active",
-        button.dataset.page === currentPage
-      );
+        button.addEventListener("click", () => {
+
+            currentPage =
+                button.dataset.page;
+
+            document
+                .querySelectorAll(".nav-btn")
+                .forEach(x =>
+                    x.classList.remove("active")
+                );
+
+            button.classList.add("active");
+
+            renderPage();
+
+        });
 
     });
 
-  const storeName =
-    db.settings.storeName ||
-    "ORANGE STORE";
-
-  $("#brandName").textContent =
-    storeName;
-
-  $("#brandLogo").textContent =
-    storeName
-      .slice(0, 2)
-      .toUpperCase();
-
-  document.documentElement.style
-    .setProperty(
-      "--accent",
-      db.settings.accent ||
-      "#ff7a00"
-    );
-
-  document.documentElement.style
-    .setProperty(
-      "--accent2",
-      db.settings.accent ||
-      "#ffb000"
-    );
-
-  const pages = {
-
-    dashboard,
-    sales,
-    products,
-    customers,
-    invoices,
-    expenses,
-    reports,
-    settings
-
-  };
-
-  const page =
-    pages[currentPage] ||
-    dashboard;
-
-  $("#content").innerHTML =
-    page();
-
-  bindPage();
-}
 
 /* =========================================================
-   الرئيسية
+   PAGE RENDER
    ========================================================= */
 
-function dashboard() {
+function renderPage() {
 
-  const total =
-    db.invoices.reduce(
-      (sum, invoice) =>
-        sum + Number(invoice.total || 0),
-      0
-    );
+    document
+        .getElementById("pageTitle")
+        .textContent =
+        titles[currentPage];
 
-  const today =
-    db.invoices
-      .filter(invoice => {
+    const content =
+        document.getElementById("content");
 
-        return new Date(
-          invoice.date
-        ).toDateString() ===
-        new Date().toDateString();
+    switch (currentPage) {
 
-      })
-      .reduce(
-        (sum, invoice) =>
-          sum + Number(invoice.total || 0),
-        0
-      );
+        case "dashboard":
+            renderDashboard(content);
+            break;
 
-  const stock =
-    db.products.reduce(
-      (sum, product) =>
-        sum + Number(product.stock || 0),
-      0
-    );
+        case "sales":
+            renderSales(content);
+            break;
 
-  return `
+        case "products":
+            renderProducts(content);
+            break;
 
-    <div class="grid cards">
+        case "customers":
+            renderCustomers(content);
+            break;
 
-      <div class="card stat">
+        case "invoices":
+            renderInvoices(content);
+            break;
 
-        <div class="label">
-          مبيعات اليوم
-        </div>
+        case "expenses":
+            renderExpenses(content);
+            break;
 
-        <div class="value accent">
-          ${money(today)}
-        </div>
+        case "reports":
+            renderReports(content);
+            break;
 
-      </div>
+        case "settings":
+            renderSettings(content);
+            break;
 
-      <div class="card stat">
+    }
 
-        <div class="label">
-          إجمالي المبيعات
-        </div>
-
-        <div class="value">
-          ${money(total)}
-        </div>
-
-      </div>
-
-      <div class="card stat">
-
-        <div class="label">
-          الفواتير
-        </div>
-
-        <div class="value">
-          ${db.invoices.length}
-        </div>
-
-      </div>
-
-      <div class="card stat">
-
-        <div class="label">
-          كمية المخزون
-        </div>
-
-        <div class="value">
-          ${stock}
-        </div>
-
-      </div>
-
-    </div>
-
-    <div
-      class="panel"
-      style="margin-top:16px"
-    >
-
-      <div class="section-head">
-
-        <h2>
-          اختصارات سريعة
-        </h2>
-
-      </div>
-
-      <div class="quick">
-
-        <button
-          class="btn primary"
-          data-go="sales"
-        >
-          ＋ فاتورة جديدة
-        </button>
-
-        <button
-          class="btn"
-          data-go="products"
-        >
-          📦 إضافة منتج
-        </button>
-
-        <button
-          class="btn"
-          data-go="customers"
-        >
-          👤 إضافة عميل
-        </button>
-
-        <button
-          class="btn"
-          data-go="invoices"
-        >
-          🧾 الفواتير
-        </button>
-
-      </div>
-
-    </div>
-
-    <div
-      class="panel"
-      style="margin-top:16px"
-    >
-
-      <div class="section-head">
-
-        <h2>
-          آخر الفواتير
-        </h2>
-
-        <button
-          class="btn"
-          data-go="invoices"
-        >
-          عرض الكل
-        </button>
-
-      </div>
-
-      ${invoiceTable(
-        db.invoices
-          .slice()
-          .reverse()
-          .slice(0, 6)
-      )}
-
-    </div>
-  `;
 }
 
-/* =========================================================
-   المبيعات
-   ========================================================= */
-
-function sales() {
-
-  return `
-
-    <div class="split">
-
-      <div class="panel">
-
-        <div class="section-head">
-
-          <h2>
-            اختيار المنتجات
-          </h2>
-
-          <input
-            id="productSearch"
-            class="input search"
-            placeholder="بحث عن منتج"
-          >
-
-        </div>
-
-        <div
-          id="saleProducts"
-          class="product-grid"
-        >
-          ${productCards(db.products)}
-        </div>
-
-      </div>
-
-      <div class="panel">
-
-        <div class="section-head">
-
-          <h2>
-            الفاتورة الحالية
-          </h2>
-
-          <button
-            class="btn danger"
-            id="clearCart"
-          >
-            مسح
-          </button>
-
-        </div>
-
-        <div class="form-grid">
-
-          <div class="field">
-
-            <label>
-              اسم العميل
-            </label>
-
-            <input
-              id="saleCustomer"
-              class="input"
-              placeholder="عميل نقدي"
-            >
-
-          </div>
-
-          <div class="field">
-
-            <label>
-              رقم الهاتف
-            </label>
-
-            <input
-              id="salePhone"
-              class="input"
-            >
-
-          </div>
-
-        </div>
-
-        <div
-          id="cart"
-          style="margin-top:14px"
-        >
-          ${cartHtml()}
-        </div>
-
-        <div
-          class="section-head"
-          style="margin-top:15px"
-        >
-
-          <b>
-            الإجمالي
-          </b>
-
-          <span
-            id="saleTotal"
-            class="total accent"
-          >
-            ${money(cartTotal())}
-          </span>
-
-        </div>
-
-        <button
-          class="btn primary"
-          id="saveInvoice"
-          style="width:100%"
-        >
-          حفظ الفاتورة وإصدارها
-        </button>
-
-      </div>
-
-    </div>
-  `;
-}
 
 /* =========================================================
-   بطاقات المنتجات
+   DASHBOARD
    ========================================================= */
 
-function productCards(products) {
+function renderDashboard(content) {
 
-  return products.map(product => `
+    const sales =
+        db.invoices.reduce(
+            (sum, invoice) =>
+                sum + Number(invoice.total || 0),
+            0
+        );
 
-    <div class="product">
+    const expenses =
+        db.expenses.reduce(
+            (sum, item) =>
+                sum + Number(item.amount || 0),
+            0
+        );
 
-      <b>
-        ${esc(product.name)}
-      </b>
+    const stock =
+        db.products.reduce(
+            (sum, item) =>
+                sum + Number(item.stock || 0),
+            0
+        );
 
-      <small class="muted">
-        ${esc(product.category)}
-        • مخزون ${Number(product.stock || 0)}
-      </small>
+    content.innerHTML = `
 
-      <div
-        style="
-          display:flex;
-          justify-content:space-between;
-          align-items:center;
-          margin-top:12px
-        "
-      >
+        <div class="grid cards">
 
-        <span class="price">
-          ${money(product.price)}
-        </span>
+            <div class="card stat">
+                <div class="label">
+                    إجمالي المبيعات
+                </div>
+                <div class="value accent">
+                    ${money(sales)}
+                </div>
+            </div>
 
-        <button
-          class="btn primary add"
-          data-id="${product.id}"
-        >
-          إضافة
-        </button>
+            <div class="card stat">
+                <div class="label">
+                    عدد الفواتير
+                </div>
+                <div class="value">
+                    ${db.invoices.length}
+                </div>
+            </div>
 
-      </div>
+            <div class="card stat">
+                <div class="label">
+                    المنتجات
+                </div>
+                <div class="value">
+                    ${db.products.length}
+                </div>
+            </div>
 
-    </div>
+            <div class="card stat">
+                <div class="label">
+                    المصروفات
+                </div>
+                <div class="value danger">
+                    ${money(expenses)}
+                </div>
+            </div>
 
-  `).join("") ||
+        </div>
 
-  `<div class="empty">
-    لا توجد منتجات
-  </div>`;
-}
+        <br>
 
-/* =========================================================
-   إجمالي السلة
-   ========================================================= */
+        <div class="split">
 
-function cartTotal() {
+            <div class="panel">
 
-  return db.cart.reduce(
-    (sum, item) =>
-      sum +
-      Number(item.price || 0) *
-      Number(item.qty || 0),
-    0
-  );
-}
+                <div class="section-head">
+                    <h2>⚡ اختصارات</h2>
+                </div>
 
-/* =========================================================
-   HTML السلة
-   ========================================================= */
+                <div class="quick">
 
-function cartHtml() {
+                    <button class="btn primary"
+                        onclick="goTo('sales')">
+                        🛒 فتح الكاشير
+                    </button>
 
-  if (!db.cart.length) {
+                    <button class="btn"
+                        onclick="openProductModal()">
+                        ➕ إضافة منتج
+                    </button>
 
-    return `
-      <div class="empty">
-        السلة فارغة — اختر منتجاً
-      </div>
+                    <button class="btn"
+                        onclick="goTo('customers')">
+                        👥 العملاء
+                    </button>
+
+                    <button class="btn"
+                        onclick="goTo('reports')">
+                        📊 التقارير
+                    </button>
+
+                </div>
+
+            </div>
+
+
+            <div class="panel">
+
+                <h2>📦 المخزون</h2>
+
+                <div class="total">
+                    ${stock}
+                </div>
+
+                <div class="muted">
+                    إجمالي الوحدات الموجودة
+                </div>
+
+            </div>
+
+        </div>
+
     `;
-  }
 
-  return db.cart.map(
-    (item, index) => `
-
-      <div class="cart-row">
-
-        <div>
-
-          <b>
-            ${esc(item.name)}
-          </b>
-
-          <small class="muted">
-            ${money(item.price)}
-          </small>
-
-        </div>
-
-        <div class="actions">
-
-          <button
-            class="btn qty"
-            data-i="${index}"
-            data-d="-1"
-          >
-            −
-          </button>
-
-          <span>
-            ${item.qty}
-          </span>
-
-          <button
-            class="btn qty"
-            data-i="${index}"
-            data-d="1"
-          >
-            ＋
-          </button>
-
-          <button
-            class="btn danger delcart"
-            data-i="${index}"
-          >
-            ×
-          </button>
-
-        </div>
-
-      </div>
-
-    `
-  ).join("");
 }
 
-/* =========================================================
-   المنتجات
-   ========================================================= */
-
-function products() {
-
-  return `
-
-    <div class="panel">
-
-      <div class="section-head">
-
-        <h2>
-          المنتجات والمخزون
-        </h2>
-
-        <div class="toolbar">
-
-          <input
-            id="prodSearch"
-            class="input search"
-            placeholder="بحث"
-          >
-
-          <button
-            class="btn danger"
-            id="resetProducts"
-          >
-            تصفير المنتجات
-          </button>
-
-          <button
-            class="btn primary"
-            id="addProduct"
-          >
-            ＋ منتج جديد
-          </button>
-
-        </div>
-
-      </div>
-
-      ${productTable(db.products)}
-
-    </div>
-  `;
-}
 
 /* =========================================================
-   جدول المنتجات
+   SALES
    ========================================================= */
 
-function productTable(list) {
+function renderSales(content) {
 
-  return `
+    content.innerHTML = `
 
-    <div class="table-wrap">
+        <div class="split">
 
-      <table>
+            <div class="panel">
 
-        <thead>
+                <div class="section-head">
 
-          <tr>
+                    <h2>المنتجات</h2>
 
-            <th>
-              المنتج
-            </th>
+                    <input
+                        id="salesSearch"
+                        class="input search"
+                        placeholder="بحث عن منتج..."
+                    >
 
-            <th>
-              القسم
-            </th>
+                </div>
 
-            <th>
-              السعر
-            </th>
+                <div
+                    id="salesProducts"
+                    class="product-grid">
+                </div>
 
-            <th>
-              المخزون
-            </th>
+            </div>
 
-            <th>
-              إجراءات
-            </th>
 
-          </tr>
+            <div class="panel">
 
-        </thead>
+                <div class="section-head">
 
-        <tbody>
-
-          ${
-            list.map(product => `
-
-              <tr>
-
-                <td>
-                  ${esc(product.name)}
-                </td>
-
-                <td>
-                  ${esc(product.category)}
-                </td>
-
-                <td>
-                  ${money(product.price)}
-                </td>
-
-                <td>
-
-                  <span
-                    class="badge ${
-                      Number(product.stock) <= 2
-                        ? "warn"
-                        : "ok"
-                    }"
-                  >
-                    ${Number(product.stock || 0)}
-                  </span>
-
-                </td>
-
-                <td class="actions">
-
-                  <button
-                    class="btn editProduct"
-                    data-id="${product.id}"
-                  >
-                    تعديل
-                  </button>
-
-                  <button
-                    class="btn danger delProduct"
-                    data-id="${product.id}"
-                  >
-                    حذف
-                  </button>
-
-                </td>
-
-              </tr>
-
-            `).join("")
-          }
-
-        </tbody>
-
-      </table>
-
-    </div>
-  `;
-}
-
-/* =========================================================
-   العملاء
-   ========================================================= */
-
-function customers() {
-
-  return `
-
-    <div class="panel">
-
-      <div class="section-head">
-
-        <h2>
-          العملاء
-        </h2>
-
-        <div class="actions">
-
-          <button
-            class="btn danger"
-            id="resetCustomers"
-          >
-            تصفير العملاء
-          </button>
-
-          <button
-            class="btn primary"
-            id="addCustomer"
-          >
-            ＋ عميل جديد
-          </button>
-
-        </div>
-
-      </div>
-
-      <div class="table-wrap">
-
-        <table>
-
-          <thead>
-
-            <tr>
-
-              <th>
-                الاسم
-              </th>
-
-              <th>
-                الهاتف
-              </th>
-
-              <th>
-                عدد الفواتير
-              </th>
-
-              <th>
-                إجراءات
-              </th>
-
-            </tr>
-
-          </thead>
-
-          <tbody>
-
-            ${
-              db.customers.map(customer => `
-
-                <tr>
-
-                  <td>
-                    ${esc(customer.name)}
-                  </td>
-
-                  <td>
-                    ${esc(customer.phone)}
-                  </td>
-
-                  <td>
-                    ${
-                      db.invoices.filter(
-                        invoice =>
-                          invoice.customer ===
-                          customer.name
-                      ).length
-                    }
-                  </td>
-
-                  <td>
+                    <h2>🛒 الفاتورة الحالية</h2>
 
                     <button
-                      class="btn editCustomer"
-                      data-id="${customer.id}"
-                    >
-                      تعديل
+                        class="btn danger"
+                        onclick="clearCart()">
+                        تفريغ
                     </button>
 
-                  </td>
+                </div>
 
-                </tr>
+                <div id="cart"></div>
 
-              `).join("") ||
+                <hr>
 
-              `
-                <tr>
-                  <td
-                    colspan="4"
-                    class="empty"
-                  >
-                    لا يوجد عملاء
-                  </td>
-                </tr>
-              `
-            }
+                <div class="total">
+                    الإجمالي:
+                    <span id="cartTotal">
+                        ${money(0)}
+                    </span>
+                </div>
 
-          </tbody>
+                <br>
 
-        </table>
+                <button
+                    class="btn primary"
+                    style="width:100%"
+                    onclick="checkout()">
 
-      </div>
+                    💳 إتمام البيع
 
-    </div>
-  `;
-}
+                </button>
 
-/* =========================================================
-   الفواتير
-   ========================================================= */
-
-function invoices() {
-
-  return `
-
-    <div class="panel">
-
-      <div class="section-head">
-
-        <h2>
-          الفواتير المحفوظة
-        </h2>
-
-        <div class="actions">
-
-          <button
-            class="btn danger"
-            id="resetInvoices"
-          >
-            تصفير الفواتير
-          </button>
-
-          <input
-            id="invSearch"
-            class="input search"
-            placeholder="ابحث باسم العميل أو رقم الفاتورة"
-          >
+            </div>
 
         </div>
 
-      </div>
+    `;
 
-      ${invoiceTable(
-        db.invoices
-          .slice()
-          .reverse()
-      )}
+    renderSalesProducts();
 
-    </div>
-  `;
+    document
+        .getElementById("salesSearch")
+        .addEventListener("input",
+            renderSalesProducts
+        );
+
 }
 
-/* =========================================================
-   جدول الفواتير
-   ========================================================= */
 
-function invoiceTable(list) {
+function renderSalesProducts() {
 
-  return `
+    const container =
+        document.getElementById("salesProducts");
 
-    <div class="table-wrap">
+    if (!container) return;
 
-      <table>
+    const search =
+        document
+            .getElementById("salesSearch")
+            ?.value
+            .toLowerCase()
+            || "";
 
-        <thead>
+    const products =
+        db.products.filter(product =>
+            product.name
+                .toLowerCase()
+                .includes(search)
+        );
 
-          <tr>
+    container.innerHTML =
+        products.map(product => `
 
-            <th>
-              رقم الفاتورة
-            </th>
+            <div class="product">
 
-            <th>
-              العميل
-            </th>
+                <b>${escapeHtml(product.name)}</b>
 
-            <th>
-              التاريخ
-            </th>
+                <div class="muted">
+                    ${escapeHtml(product.category)}
+                </div>
 
-            <th>
-              الإجمالي
-            </th>
+                <div class="price">
+                    ${money(product.price)}
+                </div>
 
-            <th>
-              إجراءات
-            </th>
+                <div class="muted">
+                    المخزون: ${product.stock}
+                </div>
 
-          </tr>
+                <br>
 
-        </thead>
+                <button
+                    class="btn primary"
+                    onclick="addToCart(${product.id})">
 
-        <tbody>
+                    ➕ إضافة
 
-          ${
-            list.map(invoice => {
+                </button>
 
-              const invoiceNo =
-                invoice.no &&
-                invoice.no !== "undefined"
-                  ? invoice.no
-                  : String(
-                      invoice.id ||
-                      Date.now()
-                    ).slice(-6);
+            </div>
 
-              if (
-                invoice.no !==
-                invoiceNo
-              ) {
-                invoice.no =
-                  invoiceNo;
-              }
+        `).join("");
 
-              return `
+}
 
-                <tr>
 
-                  <td>
-                    #${esc(invoiceNo)}
-                  </td>
+function addToCart(id) {
 
-                  <td>
-                    ${esc(
-                      invoice.customer ||
-                      "عميل نقدي"
-                    )}
-                  </td>
+    const product =
+        db.products.find(
+            p => p.id === id
+        );
 
-                  <td>
-                    ${
-                      invoice.date
-                        ? new Date(
-                            invoice.date
-                          ).toLocaleString(
-                            "ar-EG"
-                          )
-                        : "-"
-                    }
-                  </td>
+    if (!product) return;
 
-                  <td>
-                    ${money(invoice.total)}
-                  </td>
+    if (product.stock <= 0) {
 
-                  <td class="actions">
+        toast("❌ المنتج غير متوفر");
+
+        return;
+
+    }
+
+    const existing =
+        cart.find(
+            item => item.id === id
+        );
+
+    if (existing) {
+
+        if (existing.qty >= product.stock) {
+
+            toast("❌ لا يوجد مخزون كافٍ");
+
+            return;
+
+        }
+
+        existing.qty++;
+
+    } else {
+
+        cart.push({
+            id: product.id,
+            name: product.name,
+            price: product.price,
+            qty: 1
+        });
+
+    }
+
+    renderCart();
+
+}
+
+
+function renderCart() {
+
+    const container =
+        document.getElementById("cart");
+
+    const totalElement =
+        document.getElementById("cartTotal");
+
+    if (!container) return;
+
+    if (!cart.length) {
+
+        container.innerHTML =
+            `<div class="empty">
+                السلة فارغة
+            </div>`;
+
+        if (totalElement)
+            totalElement.textContent =
+                money(0);
+
+        return;
+
+    }
+
+    container.innerHTML =
+        cart.map((item, index) => `
+
+            <div class="cart-row">
+
+                <div>
+
+                    <b>
+                        ${escapeHtml(item.name)}
+                    </b>
+
+                    <div class="muted">
+                        ${money(item.price)}
+                    </div>
+
+                </div>
+
+                <div>
 
                     <button
-                      class="btn viewInvoice"
-                      data-id="${invoice.id}"
-                    >
-                      عرض
+                        class="btn"
+                        onclick="changeQty(${index},-1)">
+                        −
+                    </button>
+
+                    <b>${item.qty}</b>
+
+                    <button
+                        class="btn"
+                        onclick="changeQty(${index},1)">
+                        +
                     </button>
 
                     <button
-                      class="btn primary printInvoice"
-                      data-id="${invoice.id}"
-                    >
-                      طباعة
+                        class="btn danger"
+                        onclick="removeCart(${index})">
+                        ×
                     </button>
 
-                    <button
-                      class="btn pdfInvoice"
-                      data-id="${invoice.id}"
-                    >
-                      PDF
-                    </button>
+                </div>
 
-                    <button
-                      class="btn imageInvoice"
-                      data-id="${invoice.id}"
-                    >
-                      صورة
-                    </button>
+            </div>
 
-                  </td>
+        `).join("");
 
-                </tr>
+    const total =
+        getCartTotal();
 
-              `;
-            }).join("")
-          }
+    totalElement.textContent =
+        money(total);
 
-          ${
-            list.length
-              ? ""
-              : `
-                <tr>
-                  <td
-                    colspan="5"
-                    class="empty"
-                  >
-                    لا توجد فواتير
-                  </td>
-                </tr>
-              `
-          }
-
-        </tbody>
-
-      </table>
-
-    </div>
-  `;
 }
 
+
+function changeQty(index, change) {
+
+    const item = cart[index];
+
+    if (!item) return;
+
+    const product =
+        db.products.find(
+            p => p.id === item.id
+        );
+
+    item.qty += change;
+
+    if (item.qty <= 0) {
+
+        cart.splice(index, 1);
+
+    }
+
+    if (product && item.qty > product.stock) {
+
+        item.qty = product.stock;
+
+    }
+
+    renderCart();
+
+}
+
+
+function removeCart(index) {
+
+    cart.splice(index, 1);
+
+    renderCart();
+
+}
+
+
+function clearCart() {
+
+    cart = [];
+
+    renderCart();
+
+}
+
+
+function getCartTotal() {
+
+    return cart.reduce(
+        (sum, item) =>
+            sum +
+            Number(item.price) *
+            Number(item.qty),
+        0
+    );
+
+}
+
+
+function checkout() {
+
+    if (!cart.length) {
+
+        toast("❌ الفاتورة فارغة");
+
+        return;
+
+    }
+
+    const total =
+        getCartTotal();
+
+    const customer =
+        prompt(
+            "اسم العميل:",
+            "عميل نقدي"
+        );
+
+    if (customer === null)
+        return;
+
+    cart.forEach(item => {
+
+        const product =
+            db.products.find(
+                p => p.id === item.id
+            );
+
+        if (product) {
+
+            product.stock -= item.qty;
+
+        }
+
+    });
+
+    const invoice = {
+
+        id:
+            Date.now(),
+
+        number:
+            "INV-" +
+            Date.now(),
+
+        date:
+            new Date()
+                .toLocaleString("ar-EG"),
+
+        customer:
+            customer.trim() ||
+            "عميل نقدي",
+
+        items:
+            structuredClone(cart),
+
+        total
+
+    };
+
+    db.invoices.push(invoice);
+
+    saveData();
+
+    cart = [];
+
+    toast("✅ تم حفظ الفاتورة");
+
+    renderPage();
+
+}
+
+
 /* =========================================================
-   المصروفات
+   PRODUCTS
    ========================================================= */
 
-function expenses() {
+function renderProducts(content) {
 
-  return `
+    content.innerHTML = `
 
-    <div class="panel">
+        <div class="panel">
 
-      <div class="section-head">
+            <div class="section-head">
 
-        <h2>
-          المصروفات
-        </h2>
+                <h2>📦 المنتجات والمخزون</h2>
 
-        <div class="actions">
+                <div class="toolbar">
 
-          <button
-            class="btn danger"
-            id="resetExpenses"
-          >
-            تصفير المصروفات
-          </button>
+                    <input
+                        id="productSearch"
+                        class="input search"
+                        placeholder="بحث..."
+                    >
 
-          <button
-            class="btn primary"
-            id="addExpense"
-          >
-            ＋ مصروف
-          </button>
+                    <button
+                        class="btn primary"
+                        onclick="openProductModal()">
 
-        </div>
+                        ➕ إضافة منتج
 
-      </div>
+                    </button>
 
-      ${
-        db.expenses.length
+                </div>
 
-          ? `
+            </div>
+
 
             <div class="table-wrap">
 
-              <table>
+                <table>
+
+                    <thead>
+
+                        <tr>
+
+                            <th>المنتج</th>
+                            <th>القسم</th>
+                            <th>السعر</th>
+                            <th>المخزون</th>
+                            <th>الإجراءات</th>
+
+                        </tr>
+
+                    </thead>
+
+                    <tbody id="productsTable"></tbody>
+
+                </table>
+
+            </div>
+
+        </div>
+
+    `;
+
+    renderProductTable();
+
+    document
+        .getElementById("productSearch")
+        .addEventListener(
+            "input",
+            renderProductTable
+        );
+
+}
+
+
+function renderProductTable() {
+
+    const tbody =
+        document.getElementById(
+            "productsTable"
+        );
+
+    if (!tbody) return;
+
+    const search =
+        document
+            .getElementById(
+                "productSearch"
+            )
+            ?.value
+            .toLowerCase()
+            || "";
+
+    const products =
+        db.products.filter(product =>
+            product.name
+                .toLowerCase()
+                .includes(search)
+        );
+
+    tbody.innerHTML =
+        products.map(product => `
+
+            <tr>
+
+                <td>
+                    <b>
+                        ${escapeHtml(product.name)}
+                    </b>
+                </td>
+
+                <td>
+                    ${escapeHtml(product.category)}
+                </td>
+
+                <td>
+                    ${money(product.price)}
+                </td>
+
+                <td>
+
+                    <span class="badge ${
+                        product.stock > 0
+                            ? "ok"
+                            : "warn"
+                    }">
+
+                        ${product.stock}
+
+                    </span>
+
+                </td>
+
+                <td>
+
+                    <div class="actions">
+
+                        <button
+                            class="btn"
+                            onclick="openProductModal(${product.id})">
+                            ✏️ تعديل
+                        </button>
+
+                        <button
+                            class="btn danger"
+                            onclick="deleteProduct(${product.id})">
+                            🗑 حذف
+                        </button>
+
+                    </div>
+
+                </td>
+
+            </tr>
+
+        `).join("");
+
+}
+
+
+function openProductModal(id = null) {
+
+    editingProductId = id;
+
+    document
+        .getElementById("modalTitle")
+        .textContent =
+        id
+            ? "✏️ تعديل المنتج"
+            : "➕ إضافة منتج";
+
+    const product =
+        id
+            ? db.products.find(
+                p => p.id === id
+            )
+            : null;
+
+    document
+        .getElementById("modalBody")
+        .innerHTML = `
+
+        <div class="form-grid">
+
+            <div class="field">
+
+                <label>اسم المنتج</label>
+
+                <input
+                    id="pName"
+                    class="input"
+                    value="${product
+                        ? escapeAttr(product.name)
+                        : ""}"
+                >
+
+            </div>
+
+            <div class="field">
+
+                <label>القسم</label>
+
+                <input
+                    id="pCategory"
+                    class="input"
+                    value="${product
+                        ? escapeAttr(product.category)
+                        : "هواتف"}"
+                >
+
+            </div>
+
+            <div class="field">
+
+                <label>السعر</label>
+
+                <input
+                    id="pPrice"
+                    class="input"
+                    type="number"
+                    value="${product
+                        ? product.price
+                        : ""}"
+                >
+
+            </div>
+
+            <div class="field">
+
+                <label>المخزون</label>
+
+                <input
+                    id="pStock"
+                    class="input"
+                    type="number"
+                    value="${product
+                        ? product.stock
+                        : "0"}"
+                >
+
+            </div>
+
+        </div>
+
+        <br>
+
+        <button
+            class="btn primary"
+            onclick="saveProduct()">
+
+            💾 حفظ المنتج
+
+        </button>
+
+    `;
+
+    openModal();
+
+}
+
+
+function saveProduct() {
+
+    const name =
+        document
+            .getElementById("pName")
+            .value
+            .trim();
+
+    const category =
+        document
+            .getElementById("pCategory")
+            .value
+            .trim();
+
+    const price =
+        Number(
+            document
+                .getElementById("pPrice")
+                .value
+        );
+
+    const stock =
+        Number(
+            document
+                .getElementById("pStock")
+                .value
+        );
+
+    if (!name) {
+
+        toast("❌ اكتب اسم المنتج");
+
+        return;
+
+    }
+
+    if (editingProductId) {
+
+        const product =
+            db.products.find(
+                p => p.id === editingProductId
+            );
+
+        if (product) {
+
+            product.name = name;
+            product.category = category;
+            product.price = price;
+            product.stock = stock;
+
+        }
+
+    } else {
+
+        db.products.push({
+
+            id: Date.now(),
+
+            name,
+
+            category,
+
+            price,
+
+            stock
+
+        });
+
+    }
+
+    saveData();
+
+    closeModal();
+
+    renderPage();
+
+    toast("✅ تم حفظ المنتج");
+
+}
+
+
+function deleteProduct(id) {
+
+    const product =
+        db.products.find(
+            p => p.id === id
+        );
+
+    if (!product) return;
+
+    if (
+        !confirm(
+            `هل تريد حذف ${product.name}؟`
+        )
+    )
+        return;
+
+    db.products =
+        db.products.filter(
+            p => p.id !== id
+        );
+
+    saveData();
+
+    renderPage();
+
+    toast("🗑 تم حذف المنتج");
+
+}
+
+
+/* =========================================================
+   CUSTOMERS
+   ========================================================= */
+
+function renderCustomers(content) {
+
+    content.innerHTML = `
+
+        <div class="panel">
+
+            <div class="section-head">
+
+                <h2>👥 العملاء</h2>
+
+                <button
+                    class="btn primary"
+                    onclick="addCustomer()">
+
+                    ➕ إضافة عميل
+
+                </button>
+
+            </div>
+
+            <div class="table-wrap">
+
+                <table>
+
+                    <thead>
+
+                        <tr>
+                            <th>الاسم</th>
+                            <th>الهاتف</th>
+                            <th>ملاحظات</th>
+                            <th>إجراء</th>
+                        </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                        ${
+                            db.customers.length
+                            ?
+                            db.customers.map(
+                                (customer,index) => `
+
+                                <tr>
+
+                                    <td>
+                                        ${escapeHtml(customer.name)}
+                                    </td>
+
+                                    <td>
+                                        ${escapeHtml(customer.phone)}
+                                    </td>
+
+                                    <td>
+                                        ${escapeHtml(customer.note)}
+                                    </td>
+
+                                    <td>
+
+                                        <button
+                                            class="btn danger"
+                                            onclick="deleteCustomer(${index})">
+                                            حذف
+                                        </button>
+
+                                    </td>
+
+                                </tr>
+
+                            `
+                            ).join("")
+                            :
+                            `
+                            <tr>
+                                <td colspan="4">
+                                    <div class="empty">
+                                        لا يوجد عملاء
+                                    </div>
+                                </td>
+                            </tr>
+                            `
+                        }
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </div>
+
+    `;
+
+}
+
+
+function addCustomer() {
+
+    const name =
+        prompt("اسم العميل:");
+
+    if (!name) return;
+
+    const phone =
+        prompt("رقم الهاتف:", "");
+
+    const note =
+        prompt("ملاحظات:", "");
+
+    db.customers.push({
+
+        id: Date.now(),
+
+        name,
+
+        phone: phone || "",
+
+        note: note || ""
+
+    });
+
+    saveData();
+
+    renderPage();
+
+}
+
+
+function deleteCustomer(index) {
+
+    if (!confirm("حذف العميل؟"))
+        return;
+
+    db.customers.splice(index,1);
+
+    saveData();
+
+    renderPage();
+
+}
+
+
+/* =========================================================
+   INVOICES
+   ========================================================= */
+
+function renderInvoices(content) {
+
+    content.innerHTML = `
+
+        <div class="panel">
+
+            <div class="section-head">
+
+                <h2>🧾 الفواتير</h2>
+
+                <button
+                    class="btn"
+                    onclick="printInvoices()">
+
+                    🖨 طباعة
+
+                </button>
+
+            </div>
+
+            <div class="table-wrap">
+
+                <table>
+
+                    <thead>
+
+                        <tr>
+
+                            <th>رقم الفاتورة</th>
+                            <th>التاريخ</th>
+                            <th>العميل</th>
+                            <th>الإجمالي</th>
+                            <th>الإجراء</th>
+
+                        </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                        ${
+                            db.invoices.length
+                            ?
+                            db.invoices
+                            .slice()
+                            .reverse()
+                            .map(
+                                invoice => `
+
+                                <tr>
+
+                                    <td>
+                                        ${invoice.number}
+                                    </td>
+
+                                    <td>
+                                        ${invoice.date}
+                                    </td>
+
+                                    <td>
+                                        ${escapeHtml(invoice.customer)}
+                                    </td>
+
+                                    <td>
+                                        ${money(invoice.total)}
+                                    </td>
+
+                                    <td>
+
+                                        <button
+                                            class="btn"
+                                            onclick="showInvoice(${invoice.id})">
+
+                                            عرض
+
+                                        </button>
+
+                                    </td>
+
+                                </tr>
+
+                            `
+                            ).join("")
+                            :
+                            `
+                            <tr>
+                                <td colspan="5">
+                                    <div class="empty">
+                                        لا توجد فواتير
+                                    </div>
+                                </td>
+                            </tr>
+                            `
+                        }
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </div>
+
+    `;
+
+}
+
+
+function showInvoice(id) {
+
+    const invoice =
+        db.invoices.find(
+            x => x.id === id
+        );
+
+    if (!invoice) return;
+
+    document
+        .getElementById("modalTitle")
+        .textContent =
+        invoice.number;
+
+    document
+        .getElementById("modalBody")
+        .innerHTML = `
+
+        <div class="invoice-paper">
+
+            <div class="inv-head">
+
+                <h2>
+                    ${escapeHtml(
+                        db.settings.storeName
+                    )}
+                </h2>
+
+                <p>
+                    ${invoice.number}
+                </p>
+
+                <p>
+                    ${invoice.date}
+                </p>
+
+            </div>
+
+            <p>
+                العميل:
+                ${escapeHtml(invoice.customer)}
+            </p>
+
+            <table>
 
                 <thead>
 
-                  <tr>
-
-                    <th>
-                      البيان
-                    </th>
-
-                    <th>
-                      المبلغ
-                    </th>
-
-                    <th>
-                      التاريخ
-                    </th>
-
-                  </tr>
+                    <tr>
+                        <th>المنتج</th>
+                        <th>الكمية</th>
+                        <th>السعر</th>
+                        <th>الإجمالي</th>
+                    </tr>
 
                 </thead>
 
                 <tbody>
 
-                  ${
-                    db.expenses
-                      .slice()
-                      .reverse()
-                      .map(expense => `
+                    ${
+                        invoice.items.map(
+                            item => `
 
-                        <tr>
+                            <tr>
 
-                          <td>
-                            ${esc(expense.note)}
-                          </td>
+                                <td>
+                                    ${escapeHtml(item.name)}
+                                </td>
 
-                          <td>
-                            ${money(expense.amount)}
-                          </td>
+                                <td>
+                                    ${item.qty}
+                                </td>
 
-                          <td>
-                            ${new Date(
-                              expense.date
-                            ).toLocaleString(
-                              "ar-EG"
-                            )}
-                          </td>
+                                <td>
+                                    ${money(item.price)}
+                                </td>
 
-                        </tr>
+                                <td>
+                                    ${money(
+                                        item.price *
+                                        item.qty
+                                    )}
+                                </td>
 
-                      `).join("")
-                  }
+                            </tr>
+
+                        `
+                        ).join("")
+                    }
 
                 </tbody>
 
-              </table>
+            </table>
+
+            <div class="inv-total">
+
+                الإجمالي:
+                ${money(invoice.total)}
 
             </div>
 
-          `
-
-          : `
-            <div class="empty">
-              لا توجد مصروفات
-            </div>
-          `
-      }
-
-    </div>
-  `;
-}
-
-/* =========================================================
-   التقارير
-   ========================================================= */
-
-function reports() {
-
-  const sales =
-    db.invoices.reduce(
-      (sum, invoice) =>
-        sum +
-        Number(invoice.total || 0),
-      0
-    );
-
-  const expensesTotal =
-    db.expenses.reduce(
-      (sum, expense) =>
-        sum +
-        Number(expense.amount || 0),
-      0
-    );
-
-  return `
-
-    <div class="grid cards">
-
-      <div class="card stat">
-
-        <div class="label">
-          إجمالي المبيعات
         </div>
-
-        <div class="value accent">
-          ${money(sales)}
-        </div>
-
-      </div>
-
-      <div class="card stat">
-
-        <div class="label">
-          المصروفات
-        </div>
-
-        <div class="value danger">
-          ${money(expensesTotal)}
-        </div>
-
-      </div>
-
-      <div class="card stat">
-
-        <div class="label">
-          صافي تقريبي
-        </div>
-
-        <div class="value ok">
-          ${money(
-            sales -
-            expensesTotal
-          )}
-        </div>
-
-      </div>
-
-      <div class="card stat">
-
-        <div class="label">
-          عدد العملاء
-        </div>
-
-        <div class="value">
-          ${db.customers.length}
-        </div>
-
-      </div>
-
-    </div>
-
-    <div
-      class="panel"
-      style="margin-top:16px"
-    >
-
-      <div class="section-head">
-
-        <h2>
-          ملخص الأقسام
-        </h2>
-
-      </div>
-
-      ${categoryReport()}
-
-    </div>
-  `;
-}
-
-/* =========================================================
-   تقرير الأقسام
-   ========================================================= */
-
-function categoryReport() {
-
-  const categories = {};
-
-  db.products.forEach(
-    product => {
-
-      const category =
-        product.category ||
-        "عام";
-
-      categories[category] =
-        (
-          categories[category] ||
-          0
-        ) +
-        Number(
-          product.stock || 0
-        );
-
-    }
-  );
-
-  return `
-
-    <div class="table-wrap">
-
-      <table>
-
-        <thead>
-
-          <tr>
-
-            <th>
-              القسم
-            </th>
-
-            <th>
-              الكمية بالمخزون
-            </th>
-
-          </tr>
-
-        </thead>
-
-        <tbody>
-
-          ${
-            Object.entries(
-              categories
-            ).map(
-              ([category, stock]) => `
-
-                <tr>
-
-                  <td>
-                    ${esc(category)}
-                  </td>
-
-                  <td>
-                    ${stock}
-                  </td>
-
-                </tr>
-
-              `
-            ).join("")
-          }
-
-        </tbody>
-
-      </table>
-
-    </div>
-  `;
-}
-
-/* =========================================================
-   الإعدادات
-   ========================================================= */
-
-function settings() {
-
-  return `
-
-    <div class="grid settings-grid">
-
-      <div class="panel setting-card">
-
-        <h3>
-          بيانات المحل
-        </h3>
-
-        <p class="muted">
-          الاسم، الهاتف، العنوان وشعار الفاتورة.
-        </p>
-
-        <button
-          class="btn primary"
-          id="storeSettings"
-        >
-          فتح
-        </button>
-
-      </div>
-
-      <div class="panel setting-card">
-
-        <h3>
-          الفاتورة والطباعة
-        </h3>
-
-        <p class="muted">
-          العملة، تذييل الفاتورة والضريبة.
-        </p>
-
-        <button
-          class="btn primary"
-          id="invoiceSettings"
-        >
-          فتح
-        </button>
-
-      </div>
-
-      <div class="panel setting-card">
-
-        <h3>
-          شكل التطبيق
-        </h3>
-
-        <p class="muted">
-          اللون الرئيسي وواجهة النظام.
-        </p>
-
-        <button
-          class="btn primary"
-          id="themeSettings"
-        >
-          فتح
-        </button>
-
-      </div>
-
-      <div class="panel setting-card danger-zone">
-
-        <h3>
-          الأمان
-        </h3>
-
-        <p class="muted">
-          كلمة مرور المدير.
-        </p>
-
-        <button
-          class="btn primary"
-          id="securitySettings"
-        >
-          فتح
-        </button>
-
-      </div>
-
-      <div class="panel setting-card">
-
-        <h3>
-          البيانات
-        </h3>
-
-        <p class="muted">
-          نسخة احتياطية أو استرجاع البيانات.
-        </p>
-
-        <button
-          class="btn"
-          id="dataSettings"
-        >
-          فتح
-        </button>
-
-      </div>
-
-    </div>
-  `;
-}
-
-/* =========================================================
-   حماية العمليات الحساسة
-   ========================================================= */
-
-function secure(callback) {
-
-  const password =
-    prompt(
-      "هذه عملية محمية.\nأدخل كلمة مرور المدير:"
-    );
-
-  if (
-    password ===
-    String(
-      db.settings.adminPassword ||
-      "1234"
-    )
-  ) {
-
-    callback();
-
-  } else {
-
-    toast(
-      "كلمة المرور غير صحيحة"
-    );
-  }
-}
-
-/* =========================================================
-   تصفير قسم
-   ========================================================= */
-
-function resetSection(
-  key,
-  label
-) {
-
-  secure(() => {
-
-    const confirmed =
-      confirm(
-        `سيتم حذف كل بيانات قسم ${label} فقط.\n\nهل تريد المتابعة؟`
-      );
-
-    if (!confirmed) {
-      return;
-    }
-
-    db[key] = [];
-
-    save();
-
-    render();
-
-    toast(
-      `تم تصفير قسم ${label}`
-    );
-  });
-}
-
-/* =========================================================
-   ربط الصفحة
-   ========================================================= */
-
-function bindPage() {
-
-  if ($("#resetProducts")) {
-
-    $("#resetProducts").onclick =
-      () =>
-        resetSection(
-          "products",
-          "المنتجات"
-        );
-
-  }
-
-  if ($("#resetCustomers")) {
-
-    $("#resetCustomers").onclick =
-      () =>
-        resetSection(
-          "customers",
-          "العملاء"
-        );
-
-  }
-
-  if ($("#resetInvoices")) {
-
-    $("#resetInvoices").onclick =
-      () =>
-        resetSection(
-          "invoices",
-          "الفواتير"
-        );
-
-  }
-
-  if ($("#resetExpenses")) {
-
-    $("#resetExpenses").onclick =
-      () =>
-        resetSection(
-          "expenses",
-          "المصروفات"
-        );
-
-  }
-
-  $$("[data-go]")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        currentPage =
-          button.dataset.go;
-
-        render();
-
-      };
-
-    });
-
-  if (
-    currentPage === "sales"
-  ) {
-    bindSales();
-  }
-
-  if (
-    currentPage === "products"
-  ) {
-    bindProducts();
-  }
-
-  if (
-    currentPage === "customers"
-  ) {
-    bindCustomers();
-  }
-
-  if (
-    currentPage === "invoices"
-  ) {
-    bindInvoices();
-  }
-
-  if (
-    currentPage === "expenses"
-  ) {
-    bindExpenses();
-  }
-
-  if (
-    currentPage === "settings"
-  ) {
-    bindSettings();
-  }
-}
-
-/* =========================================================
-   ربط المبيعات
-   ========================================================= */
-
-function bindSales() {
-
-  $$("#saleProducts .add")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        const product =
-          db.products.find(
-            item =>
-              String(item.id) ===
-              String(
-                button.dataset.id
-              )
-          );
-
-        if (!product) {
-          return toast(
-            "المنتج غير موجود"
-          );
-        }
-
-        if (
-          Number(product.stock) <= 0
-        ) {
-
-          return toast(
-            "المنتج غير متوفر"
-          );
-
-        }
-
-        const item =
-          db.cart.find(
-            cartItem =>
-              cartItem.id ===
-              product.id
-          );
-
-        if (item) {
-
-          if (
-            item.qty >=
-            product.stock
-          ) {
-
-            return toast(
-              "لا يوجد مخزون كافٍ"
-            );
-
-          }
-
-          item.qty++;
-
-        } else {
-
-          db.cart.push({
-            ...product,
-            qty: 1
-          });
-
-        }
-
-        save();
-
-        render();
-
-      };
-
-    });
-
-  if ($("#clearCart")) {
-
-    $("#clearCart").onclick =
-      () => {
-
-        if (!db.cart.length) {
-          return;
-        }
-
-        db.cart = [];
-
-        save();
-
-        render();
-
-      };
-
-  }
-
-  if ($("#productSearch")) {
-
-    $("#productSearch").oninput =
-      event => {
-
-        const query =
-          event.target.value
-            .trim()
-            .toLowerCase();
-
-        const filtered =
-          db.products.filter(
-            product =>
-              (
-                product.name +
-                " " +
-                product.category
-              )
-                .toLowerCase()
-                .includes(query)
-          );
-
-        const container =
-          $("#saleProducts");
-
-        if (!container) {
-          return;
-        }
-
-        container.innerHTML =
-          productCards(
-            filtered
-          );
-
-        bindSales();
-
-      };
-
-  }
-
-  $$("#cart .qty")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        const index =
-          Number(
-            button.dataset.i
-          );
-
-        const difference =
-          Number(
-            button.dataset.d
-          );
-
-        const item =
-          db.cart[index];
-
-        if (!item) {
-          return;
-        }
-
-        const product =
-          db.products.find(
-            p =>
-              p.id === item.id
-          );
-
-        item.qty +=
-          difference;
-
-        if (
-          product &&
-          item.qty >
-          product.stock
-        ) {
-
-          item.qty =
-            product.stock;
-
-          toast(
-            "لا يوجد مخزون كافٍ"
-          );
-
-        }
-
-        if (
-          item.qty <= 0
-        ) {
-
-          db.cart.splice(
-            index,
-            1
-          );
-
-        }
-
-        save();
-
-        render();
-
-      };
-
-    });
-
-  $$("#cart .delcart")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        const index =
-          Number(
-            button.dataset.i
-          );
-
-        db.cart.splice(
-          index,
-          1
-        );
-
-        save();
-
-        render();
-
-      };
-
-    });
-
-  if ($("#saveInvoice")) {
-
-    $("#saveInvoice").onclick =
-      saveInvoice;
-
-  }
-}
-
-/* =========================================================
-   حفظ فاتورة
-   ========================================================= */
-
-function saveInvoice() {
-
-  if (!db.cart.length) {
-
-    return toast(
-      "أضف منتجات أولاً"
-    );
-
-  }
-
-  const customer =
-    $("#saleCustomer")
-      .value
-      .trim() ||
-    "عميل نقدي";
-
-  const phone =
-    $("#salePhone")
-      .value
-      .trim();
-
-  /* التأكد من المخزون */
-
-  for (
-    const cartItem of db.cart
-  ) {
-
-    const product =
-      db.products.find(
-        p =>
-          p.id ===
-          cartItem.id
-      );
-
-    if (!product) {
-
-      return toast(
-        `المنتج ${cartItem.name} غير موجود`
-      );
-
-    }
-
-    if (
-      Number(cartItem.qty) >
-      Number(product.stock)
-    ) {
-
-      return toast(
-        `المخزون غير كافٍ للمنتج: ${cartItem.name}`
-      );
-
-    }
-
-  }
-
-  const subtotal =
-    cartTotal();
-
-  const taxPercent =
-    Number(
-      db.settings.tax || 0
-    );
-
-  const taxAmount =
-    subtotal *
-    taxPercent /
-    100;
-
-  const total =
-    subtotal +
-    taxAmount;
-
-  const now =
-    Date.now();
-
-  const invoice = {
-
-    id: now,
-
-    no:
-      String(now)
-        .slice(-6),
-
-    date:
-      new Date()
-        .toISOString(),
-
-    customer,
-
-    phone,
-
-    subtotal,
-
-    tax:
-      taxAmount,
-
-    taxPercent,
-
-    total,
-
-    items:
-      structuredClone(
-        db.cart
-      )
-
-  };
-
-  /* خصم المخزون */
-
-  db.cart.forEach(
-    cartItem => {
-
-      const product =
-        db.products.find(
-          p =>
-            p.id ===
-            cartItem.id
-        );
-
-      if (product) {
-
-        product.stock =
-          Math.max(
-            0,
-            Number(
-              product.stock
-            ) -
-            Number(
-              cartItem.qty
-            )
-          );
-
-      }
-
-    }
-  );
-
-  db.invoices.push(
-    invoice
-  );
-
-  /* إنشاء العميل تلقائيًا */
-
-  if (
-    customer !==
-    "عميل نقدي"
-  ) {
-
-    const existing =
-      db.customers.find(
-        c =>
-          c.name ===
-          customer
-      );
-
-    if (!existing) {
-
-      db.customers.push({
-        id:
-          Date.now() + 1,
-        name:
-          customer,
-        phone
-      });
-
-    }
-
-  }
-
-  db.cart = [];
-
-  save();
-
-  render();
-
-  showInvoice(
-    invoice
-  );
-}
-
-/* =========================================================
-   ربط المنتجات
-   ========================================================= */
-
-function bindProducts() {
-
-  if ($("#addProduct")) {
-
-    $("#addProduct").onclick =
-      () =>
-        productForm();
-
-  }
-
-  if ($("#prodSearch")) {
-
-    $("#prodSearch").oninput =
-      event => {
-
-        const query =
-          event.target.value
-            .trim()
-            .toLowerCase();
-
-        const filtered =
-          db.products.filter(
-            product =>
-              (
-                product.name +
-                " " +
-                product.category
-              )
-                .toLowerCase()
-                .includes(query)
-          );
-
-        const wrapper =
-          $(".table-wrap");
-
-        if (!wrapper) {
-          return;
-        }
-
-        wrapper.outerHTML =
-          productTable(
-            filtered
-          );
-
-        bindProducts();
-
-      };
-
-  }
-
-  $$(".editProduct")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        const product =
-          db.products.find(
-            p =>
-              String(p.id) ===
-              String(
-                button.dataset.id
-              )
-          );
-
-        if (product) {
-          productForm(
-            product
-          );
-        }
-
-      };
-
-    });
-
-  $$(".delProduct")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        secure(() => {
-
-          const product =
-            db.products.find(
-              p =>
-                String(p.id) ===
-                String(
-                  button.dataset.id
-                )
-            );
-
-          if (!product) {
-            return;
-          }
-
-          if (
-            !confirm(
-              `حذف المنتج "${product.name}"؟`
-            )
-          ) {
-            return;
-          }
-
-          db.products =
-            db.products.filter(
-              p =>
-                String(p.id) !==
-                String(
-                  button.dataset.id
-                )
-            );
-
-          save();
-
-          render();
-
-          toast(
-            "تم حذف المنتج"
-          );
-
-        });
-
-      };
-
-    });
-}
-
-/* =========================================================
-   نموذج المنتج
-   ========================================================= */
-
-function productForm(
-  product = {
-    name: "",
-    category: "",
-    price: "",
-    stock: ""
-  }
-) {
-
-  modal(
-
-    product.id
-      ? "تعديل المنتج"
-      : "منتج جديد",
-
-    `
-
-      <div class="form-grid">
-
-        <div class="field">
-
-          <label>
-            اسم المنتج
-          </label>
-
-          <input
-            id="fName"
-            class="input"
-            value="${esc(product.name)}"
-          >
-
-        </div>
-
-        <div class="field">
-
-          <label>
-            القسم
-          </label>
-
-          <input
-            id="fCat"
-            class="input"
-            value="${esc(product.category)}"
-          >
-
-        </div>
-
-        <div class="field">
-
-          <label>
-            السعر
-          </label>
-
-          <input
-            id="fPrice"
-            type="number"
-            min="0"
-            class="input"
-            value="${Number(
-              product.price || 0
-            )}"
-          >
-
-        </div>
-
-        <div class="field">
-
-          <label>
-            المخزون
-          </label>
-
-          <input
-            id="fStock"
-            type="number"
-            min="0"
-            class="input"
-            value="${Number(
-              product.stock || 0
-            )}"
-          >
-
-        </div>
-
-      </div>
-
-      <button
-        class="btn primary"
-        id="saveProduct"
-        style="
-          width:100%;
-          margin-top:15px
-        "
-      >
-        حفظ
-      </button>
-
-    `
-  );
-
-  $("#saveProduct").onclick =
-    () => {
-
-      const name =
-        $("#fName")
-          .value
-          .trim();
-
-      const category =
-        $("#fCat")
-          .value
-          .trim() ||
-        "عام";
-
-      const price =
-        Number(
-          $("#fPrice")
-            .value
-        );
-
-      const stock =
-        Number(
-          $("#fStock")
-            .value
-        );
-
-      if (!name) {
-
-        return toast(
-          "اكتب اسم المنتج"
-        );
-
-      }
-
-      if (
-        price < 0 ||
-        stock < 0
-      ) {
-
-        return toast(
-          "القيم غير صحيحة"
-        );
-
-      }
-
-      const object = {
-
-        id:
-          product.id ||
-          Date.now(),
-
-        name,
-
-        category,
-
-        price,
-
-        stock
-
-      };
-
-      if (product.id) {
-
-        db.products =
-          db.products.map(
-            item =>
-              item.id ===
-              product.id
-                ? object
-                : item
-          );
-
-      } else {
-
-        db.products.push(
-          object
-        );
-
-      }
-
-      save();
-
-      closeModal();
-
-      render();
-
-      toast(
-        "تم حفظ المنتج"
-      );
-
-    };
-}
-
-/* =========================================================
-   العملاء
-   ========================================================= */
-
-function bindCustomers() {
-
-  if ($("#addCustomer")) {
-
-    $("#addCustomer").onclick =
-      () =>
-        customerForm();
-
-  }
-
-  $$(".editCustomer")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        const customer =
-          db.customers.find(
-            c =>
-              String(c.id) ===
-              String(
-                button.dataset.id
-              )
-          );
-
-        if (customer) {
-          customerForm(
-            customer
-          );
-        }
-
-      };
-
-    });
-}
-
-/* =========================================================
-   نموذج العميل
-   ========================================================= */
-
-function customerForm(
-  customer = {
-    name: "",
-    phone: ""
-  }
-) {
-
-  modal(
-
-    customer.id
-      ? "تعديل العميل"
-      : "عميل جديد",
-
-    `
-
-      <div class="form-grid">
-
-        <div class="field">
-
-          <label>
-            اسم العميل
-          </label>
-
-          <input
-            id="cName"
-            class="input"
-            value="${esc(
-              customer.name
-            )}"
-          >
-
-        </div>
-
-        <div class="field">
-
-          <label>
-            الهاتف
-          </label>
-
-          <input
-            id="cPhone"
-            class="input"
-            value="${esc(
-              customer.phone
-            )}"
-          >
-
-        </div>
-
-      </div>
-
-      <button
-        class="btn primary"
-        id="saveCustomer"
-        style="
-          width:100%;
-          margin-top:15px
-        "
-      >
-        حفظ
-      </button>
-
-    `
-  );
-
-  $("#saveCustomer").onclick =
-    () => {
-
-      const name =
-        $("#cName")
-          .value
-          .trim();
-
-      const phone =
-        $("#cPhone")
-          .value
-          .trim();
-
-      if (!name) {
-
-        return toast(
-          "اكتب اسم العميل"
-        );
-
-      }
-
-      const object = {
-
-        id:
-          customer.id ||
-          Date.now(),
-
-        name,
-
-        phone
-
-      };
-
-      if (customer.id) {
-
-        db.customers =
-          db.customers.map(
-            item =>
-              item.id ===
-              customer.id
-                ? object
-                : item
-          );
-
-      } else {
-
-        db.customers.push(
-          object
-        );
-
-      }
-
-      save();
-
-      closeModal();
-
-      render();
-
-      toast(
-        "تم حفظ العميل"
-      );
-
-    };
-}
-
-/* =========================================================
-   ربط الفواتير
-   ========================================================= */
-
-function bindInvoices() {
-
-  if ($("#invSearch")) {
-
-    $("#invSearch").oninput =
-      event => {
-
-        const query =
-          event.target.value
-            .trim()
-            .toLowerCase();
-
-        const filtered =
-          db.invoices
-            .slice()
-            .reverse()
-            .filter(invoice => {
-
-              return (
-
-                String(
-                  invoice.no || ""
-                ) +
-
-                " " +
-
-                String(
-                  invoice.customer || ""
-                ) +
-
-                " " +
-
-                String(
-                  invoice.phone || ""
-                )
-
-              )
-                .toLowerCase()
-                .includes(query);
-
-            });
-
-        const wrapper =
-          $(".table-wrap");
-
-        if (!wrapper) {
-          return;
-        }
-
-        wrapper.outerHTML =
-          invoiceTable(
-            filtered
-          );
-
-        bindInvoices();
-
-      };
-
-  }
-
-  $$(".viewInvoice")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        const invoice =
-          getInvoiceById(
-            button.dataset.id
-          );
-
-        if (invoice) {
-          showInvoice(
-            invoice
-          );
-        }
-
-      };
-
-    });
-
-  $$(".printInvoice")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        const invoice =
-          getInvoiceById(
-            button.dataset.id
-          );
-
-        if (invoice) {
-          printInvoice(
-            invoice
-          );
-        }
-
-      };
-
-    });
-
-  $$(".pdfInvoice")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        const invoice =
-          getInvoiceById(
-            button.dataset.id
-          );
-
-        if (invoice) {
-          saveInvoicePDF(
-            invoice
-          );
-        }
-
-      };
-
-    });
-
-  $$(".imageInvoice")
-    .forEach(button => {
-
-      button.onclick = () => {
-
-        const invoice =
-          getInvoiceById(
-            button.dataset.id
-          );
-
-        if (invoice) {
-          invoiceImage(
-            invoice
-          );
-        }
-
-      };
-
-    });
-}
-
-/* =========================================================
-   الحصول على فاتورة
-   ========================================================= */
-
-function getInvoiceById(id) {
-
-  return db.invoices.find(
-    invoice =>
-      String(invoice.id) ===
-      String(id)
-  );
-}
-
-/* =========================================================
-   HTML الفاتورة
-   ========================================================= */
-
-function invoiceMarkup(
-  invoice
-) {
-
-  const number =
-    invoice.no ||
-    String(
-      invoice.id
-    ).slice(-6);
-
-  const subtotal =
-    Number(
-      invoice.subtotal ??
-      invoice.total ??
-      0
-    );
-
-  const tax =
-    Number(
-      invoice.tax || 0
-    );
-
-  const total =
-    Number(
-      invoice.total || 0
-    );
-
-  return `
-
-    <div
-      class="invoice-paper"
-      id="invoicePaper"
-    >
-
-      <div class="inv-head">
-
-        ${
-          db.settings.logo
-
-            ? `
-              <img
-                src="${db.settings.logo}"
-                style="
-                  max-width:100px;
-                  max-height:70px;
-                  object-fit:contain
-                "
-              >
-            `
-
-            : ""
-        }
-
-        <h2>
-          ${esc(
-            db.settings.storeName
-          )}
-        </h2>
-
-        <div>
-          ${esc(
-            db.settings.address
-          )}
-          •
-          ${esc(
-            db.settings.phone
-          )}
-        </div>
-
-        <b>
-          فاتورة بيع #${esc(
-            number
-          )}
-        </b>
-
-      </div>
-
-      <p>
-
-        <b>
-          العميل:
-        </b>
-
-        ${esc(
-          invoice.customer ||
-          "عميل نقدي"
-        )}
-
-        ${
-          invoice.phone
-            ? ` • ${esc(
-                invoice.phone
-              )}`
-            : ""
-        }
 
         <br>
 
-        <b>
-          التاريخ:
-        </b>
+        <button
+            class="btn primary"
+            onclick="window.print()">
 
-        ${
-          invoice.date
-            ? new Date(
-                invoice.date
-              ).toLocaleString(
-                "ar-EG"
-              )
-            : "-"
-        }
+            🖨 طباعة الفاتورة
 
-      </p>
+        </button>
 
-      <table>
+    `;
 
-        <thead>
+    openModal();
 
-          <tr>
+}
 
-            <th>
-              المنتج
-            </th>
 
-            <th>
-              الكمية
-            </th>
+function printInvoices() {
 
-            <th>
-              السعر
-            </th>
+    window.print();
 
-            <th>
-              الإجمالي
-            </th>
+}
 
-          </tr>
 
-        </thead>
+/* =========================================================
+   EXPENSES
+   ========================================================= */
 
-        <tbody>
+function renderExpenses(content) {
 
-          ${
-            (
-              invoice.items ||
-              []
-            )
-              .map(item => `
+    const total =
+        db.expenses.reduce(
+            (sum, item) =>
+                sum + Number(item.amount),
+            0
+        );
 
-                <tr>
+    content.innerHTML = `
 
-                  <td>
-                    ${esc(
-                      item.name
-                    )}
-                  </td>
+        <div class="panel">
 
-                  <td>
-                    ${Number(
-                      item.qty || 0
-                    )}
-                  </td>
+            <div class="section-head">
 
-                  <td>
-                    ${money(
-                      item.price
-                    )}
-                  </td>
+                <h2>💰 المصروفات</h2>
 
-                  <td>
-                    ${money(
-                      Number(
-                        item.price || 0
-                      ) *
-                      Number(
-                        item.qty || 0
-                      )
-                    )}
-                  </td>
+                <button
+                    class="btn primary"
+                    onclick="addExpense()">
 
-                </tr>
+                    ➕ إضافة مصروف
 
-              `)
-              .join("")
-          }
-
-        </tbody>
-
-      </table>
-
-      ${
-        tax > 0
-
-          ? `
-
-            <div
-              style="
-                margin-top:12px;
-                text-align:left
-              "
-            >
-
-              المجموع:
-              ${money(subtotal)}
-
-              <br>
-
-              الضريبة:
-              ${money(tax)}
+                </button>
 
             </div>
 
-          `
+            <div class="total danger">
+                ${money(total)}
+            </div>
 
-          : ""
-      }
+            <br>
 
-      <div class="inv-total">
+            <div class="table-wrap">
 
-        الإجمالي:
-        ${money(total)}
+                <table>
 
-      </div>
+                    <thead>
 
-      <p
-        style="
-          text-align:center;
-          margin-top:30px
-        "
-      >
-        ${esc(
-          db.settings.invoiceFooter
-        )}
-      </p>
+                        <tr>
+                            <th>البيان</th>
+                            <th>المبلغ</th>
+                            <th>التاريخ</th>
+                            <th>حذف</th>
+                        </tr>
 
-    </div>
+                    </thead>
 
-  `;
-}
+                    <tbody>
 
-/* =========================================================
-   عرض الفاتورة
-   ========================================================= */
+                        ${
+                            db.expenses.map(
+                                (expense,index) => `
 
-function showInvoice(
-  invoice
-) {
+                                <tr>
 
-  modal(
+                                    <td>
+                                        ${escapeHtml(expense.name)}
+                                    </td>
 
-    "معاينة الفاتورة",
+                                    <td>
+                                        ${money(expense.amount)}
+                                    </td>
 
-    `
+                                    <td>
+                                        ${expense.date}
+                                    </td>
 
-      ${invoiceMarkup(
-        invoice
-      )}
+                                    <td>
 
-      <div
-        class="actions"
-        style="
-          margin-top:12px;
-          justify-content:center
-        "
-      >
+                                        <button
+                                            class="btn danger"
+                                            onclick="deleteExpense(${index})">
 
-        <button
-          class="btn primary"
-          id="modalPrint"
-        >
-          طباعة
-        </button>
+                                            حذف
 
-        <button
-          class="btn"
-          id="modalImage"
-        >
-          حفظ كصورة
-        </button>
+                                        </button>
 
-        <button
-          class="btn"
-          id="modalPdf"
-        >
-          PDF
-        </button>
+                                    </td>
 
-      </div>
+                                </tr>
 
-    `
-  );
+                            `
+                            ).join("")
+                        }
 
-  $("#modalPrint").onclick =
-    () =>
-      printInvoice(
-        invoice
-      );
+                    </tbody>
 
-  $("#modalImage").onclick =
-    () =>
-      invoiceImage(
-        invoice
-      );
-
-  $("#modalPdf").onclick =
-    () =>
-      saveInvoicePDF(
-        invoice
-      );
-}
-
-/* =========================================================
-   طباعة الفاتورة
-   ========================================================= */
-
-async function printInvoice(
-  invoice
-) {
-
-  if (!invoice) {
-
-    return toast(
-      "الفاتورة غير موجودة"
-    );
-
-  }
-
-  const html =
-    invoiceMarkup(
-      invoice
-    );
-
-  /* Electron */
-
-  if (
-    window.electronAPI &&
-    typeof
-      window.electronAPI.printInvoice ===
-      "function"
-  ) {
-
-    try {
-
-      const result =
-        await window.electronAPI
-          .printInvoice(
-            html
-          );
-
-      if (result === false) {
-
-        toast(
-          "تعذر فتح الطباعة"
-        );
-
-      } else {
-
-        toast(
-          "تم إرسال الفاتورة للطباعة"
-        );
-
-      }
-
-      return;
-
-    } catch (error) {
-
-      console.error(
-        error
-      );
-
-      toast(
-        "حدث خطأ أثناء الطباعة"
-      );
-
-      return;
-    }
-  }
-
-  /* المتصفح */
-
-  const printWindow =
-    window.open(
-      "",
-      "_blank",
-      "width=800,height=900"
-    );
-
-  if (!printWindow) {
-
-    return toast(
-      "اسمح بالنوافذ المنبثقة"
-    );
-
-  }
-
-  printWindow.document.write(`
-
-    <!doctype html>
-
-    <html
-      lang="ar"
-      dir="rtl"
-    >
-
-    <head>
-
-      <meta charset="UTF-8">
-
-      <title>
-        فاتورة #${esc(
-          invoice.no
-        )}
-      </title>
-
-      <style>
-
-        body{
-          font-family:
-            Tahoma,
-            Arial,
-            sans-serif;
-
-          padding:20px;
-
-          background:#fff;
-
-          color:#111;
-        }
-
-        *{
-          box-sizing:border-box;
-        }
-
-        table{
-          width:100%;
-          border-collapse:collapse;
-        }
-
-        th,
-        td{
-          padding:10px;
-          border-bottom:
-            1px solid #ddd;
-          text-align:right;
-        }
-
-        .invoice-paper{
-          max-width:760px;
-          margin:auto;
-        }
-
-        .inv-head{
-          text-align:center;
-          border-bottom:
-            2px solid #111;
-          padding-bottom:12px;
-        }
-
-      </style>
-
-    </head>
-
-    <body>
-
-      ${html}
-
-    </body>
-
-    </html>
-
-  `);
-
-  printWindow.document.close();
-
-  printWindow.focus();
-
-  setTimeout(
-    () => {
-      printWindow.print();
-    },
-    300
-  );
-}
-
-/* =========================================================
-   PDF
-   ========================================================= */
-
-async function saveInvoicePDF(
-  invoice
-) {
-
-  if (!invoice) {
-
-    return toast(
-      "الفاتورة غير موجودة"
-    );
-
-  }
-
-  const html =
-    invoiceMarkup(
-      invoice
-    );
-
-  if (
-    window.electronAPI &&
-    typeof
-      window.electronAPI.savePDF ===
-      "function"
-  ) {
-
-    try {
-
-      const result =
-        await window.electronAPI
-          .savePDF(
-            html,
-            `invoice-${invoice.no}.pdf`
-          );
-
-      if (
-        result &&
-        result.success
-      ) {
-
-        toast(
-          "تم حفظ PDF بنجاح"
-        );
-
-      } else if (
-        !result?.canceled
-      ) {
-
-        toast(
-          "تعذر إنشاء PDF"
-        );
-
-      }
-
-      return;
-
-    } catch (error) {
-
-      console.error(
-        error
-      );
-
-      toast(
-        "حدث خطأ أثناء إنشاء PDF"
-      );
-
-      return;
-    }
-  }
-
-  toast(
-    "PDF الحقيقي متاح في نسخة EXE"
-  );
-}
-
-/* =========================================================
-   حفظ الفاتورة كصورة
-   ========================================================= */
-
-async function invoiceImage(
-  invoice
-) {
-
-  if (!invoice) {
-
-    return toast(
-      "الفاتورة غير موجودة"
-    );
-
-  }
-
-  /*
-    نحاول استخدام html2canvas
-    إن كانت موجودة.
-  */
-
-  if (
-    !window.html2canvas
-  ) {
-
-    const script =
-      document.createElement(
-        "script"
-      );
-
-    script.src =
-      "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
-
-    document.head.appendChild(
-      script
-    );
-
-    try {
-
-      await new Promise(
-        (
-          resolve,
-          reject
-        ) => {
-
-          script.onload =
-            resolve;
-
-          script.onerror =
-            reject;
-
-        }
-      );
-
-    } catch {
-
-      toast(
-        "تعذر تحميل أداة حفظ الصورة"
-      );
-
-      return;
-    }
-  }
-
-  if (
-    !window.html2canvas
-  ) {
-
-    return toast(
-      "أداة حفظ الصورة غير متوفرة"
-    );
-
-  }
-
-  const container =
-    document.createElement(
-      "div"
-    );
-
-  container.innerHTML =
-    invoiceMarkup(
-      invoice
-    );
-
-  container.style.position =
-    "fixed";
-
-  container.style.left =
-    "-10000px";
-
-  container.style.top =
-    "0";
-
-  container.style.width =
-    "760px";
-
-  container.style.background =
-    "#fff";
-
-  document.body.appendChild(
-    container
-  );
-
-  try {
-
-    const paper =
-      container.firstElementChild;
-
-    const canvas =
-      await window.html2canvas(
-        paper,
-        {
-          scale: 2,
-          backgroundColor:
-            "#ffffff"
-        }
-      );
-
-    const link =
-      document.createElement(
-        "a"
-      );
-
-    link.download =
-      `invoice-${invoice.no}.png`;
-
-    link.href =
-      canvas.toDataURL(
-        "image/png"
-      );
-
-    link.click();
-
-    toast(
-      "تم حفظ الفاتورة كصورة"
-    );
-
-  } catch (error) {
-
-    console.error(
-      error
-    );
-
-    toast(
-      "تعذر حفظ الصورة"
-    );
-
-  } finally {
-
-    container.remove();
-
-  }
-}
-
-/* =========================================================
-   المصروفات
-   ========================================================= */
-
-function bindExpenses() {
-
-  if ($("#addExpense")) {
-
-    $("#addExpense").onclick =
-      () => {
-
-        modal(
-
-          "إضافة مصروف",
-
-          `
-
-            <div class="form-grid">
-
-              <div class="field">
-
-                <label>
-                  البيان
-                </label>
-
-                <input
-                  id="eNote"
-                  class="input"
-                >
-
-              </div>
-
-              <div class="field">
-
-                <label>
-                  المبلغ
-                </label>
-
-                <input
-                  id="eAmount"
-                  type="number"
-                  min="0"
-                  class="input"
-                >
-
-              </div>
+                </table>
 
             </div>
 
-            <button
-              class="btn primary"
-              id="saveExpense"
-              style="
-                width:100%;
-                margin-top:15px
-              "
-            >
-              حفظ
-            </button>
+        </div>
 
-          `
-        );
+    `;
 
-        $("#saveExpense").onclick =
-          () => {
-
-            const note =
-              $("#eNote")
-                .value
-                .trim();
-
-            const amount =
-              Number(
-                $("#eAmount")
-                  .value
-              );
-
-            if (
-              !note ||
-              amount <= 0
-            ) {
-
-              return toast(
-                "أدخل البيانات"
-              );
-
-            }
-
-            db.expenses.push({
-
-              id:
-                Date.now(),
-
-              note,
-
-              amount,
-
-              date:
-                new Date()
-                  .toISOString()
-
-            });
-
-            save();
-
-            closeModal();
-
-            render();
-
-            toast(
-              "تم حفظ المصروف"
-            );
-
-          };
-
-      };
-
-  }
 }
 
-/* =========================================================
-   الإعدادات
-   ========================================================= */
 
-function bindSettings() {
+function addExpense() {
 
-  if ($("#storeSettings")) {
+    const name =
+        prompt("بيان المصروف:");
 
-    $("#storeSettings").onclick =
-      () =>
-        secure(
-          () =>
-            storeForm()
-        );
+    if (!name) return;
 
-  }
-
-  if ($("#invoiceSettings")) {
-
-    $("#invoiceSettings").onclick =
-      () =>
-        secure(
-          () =>
-            invoiceForm()
-        );
-
-  }
-
-  if ($("#themeSettings")) {
-
-    $("#themeSettings").onclick =
-      () =>
-        secure(
-          () =>
-            themeForm()
-        );
-
-  }
-
-  if ($("#securitySettings")) {
-
-    $("#securitySettings").onclick =
-      () =>
-        secure(
-          () =>
-            securityForm()
-        );
-
-  }
-
-  if ($("#dataSettings")) {
-
-    $("#dataSettings").onclick =
-      dataForm;
-
-  }
-}
-
-/* =========================================================
-   بيانات المحل
-   ========================================================= */
-
-function storeForm() {
-
-  modal(
-
-    "بيانات المحل",
-
-    `
-
-      <div class="form-grid">
-
-        <div class="field">
-
-          <label>
-            اسم المحل
-          </label>
-
-          <input
-            id="sName"
-            class="input"
-            value="${esc(
-              db.settings.storeName
-            )}"
-          >
-
-        </div>
-
-        <div class="field">
-
-          <label>
-            رقم الهاتف
-          </label>
-
-          <input
-            id="sPhone"
-            class="input"
-            value="${esc(
-              db.settings.phone
-            )}"
-          >
-
-        </div>
-
-        <div class="field full">
-
-          <label>
-            العنوان
-          </label>
-
-          <input
-            id="sAddress"
-            class="input"
-            value="${esc(
-              db.settings.address
-            )}"
-          >
-
-        </div>
-
-        <div class="field full">
-
-          <label>
-            شعار المحل
-          </label>
-
-          <input
-            id="sLogo"
-            type="file"
-            class="input"
-            accept="image/*"
-          >
-
-          <small class="muted">
-            الشعار سيظهر في الفاتورة.
-          </small>
-
-        </div>
-
-      </div>
-
-      <button
-        class="btn primary"
-        id="saveStore"
-        style="
-          width:100%;
-          margin-top:15px
-        "
-      >
-        حفظ
-      </button>
-
-    `
-  );
-
-  $("#saveStore").onclick =
-    () => {
-
-      db.settings.storeName =
-        $("#sName")
-          .value
-          .trim() ||
-        "ORANGE STORE";
-
-      db.settings.phone =
-        $("#sPhone")
-          .value;
-
-      db.settings.address =
-        $("#sAddress")
-          .value;
-
-      const file =
-        $("#sLogo")
-          .files[0];
-
-      if (file) {
-
-        const reader =
-          new FileReader();
-
-        reader.onload =
-          () => {
-
-            db.settings.logo =
-              reader.result;
-
-            save();
-
-            closeModal();
-
-            render();
-
-            toast(
-              "تم حفظ بيانات المحل"
-            );
-
-          };
-
-        reader.readAsDataURL(
-          file
-        );
-
-      } else {
-
-        save();
-
-        closeModal();
-
-        render();
-
-        toast(
-          "تم حفظ بيانات المحل"
-        );
-
-      }
-
-    };
-}
-
-/* =========================================================
-   إعدادات الفاتورة
-   ========================================================= */
-
-function invoiceForm() {
-
-  modal(
-
-    "إعدادات الفاتورة",
-
-    `
-
-      <div class="form-grid">
-
-        <div class="field">
-
-          <label>
-            العملة
-          </label>
-
-          <input
-            id="iCurrency"
-            class="input"
-            value="${esc(
-              db.settings.currency
-            )}"
-          >
-
-        </div>
-
-        <div class="field">
-
-          <label>
-            الضريبة %
-          </label>
-
-          <input
-            id="iTax"
-            type="number"
-            min="0"
-            class="input"
-            value="${Number(
-              db.settings.tax ||
-              0
-            )}"
-          >
-
-        </div>
-
-        <div class="field full">
-
-          <label>
-            رسالة أسفل الفاتورة
-          </label>
-
-          <input
-            id="iFooter"
-            class="input"
-            value="${esc(
-              db.settings.invoiceFooter
-            )}"
-          >
-
-        </div>
-
-      </div>
-
-      <button
-        class="btn primary"
-        id="saveInvSet"
-        style="
-          width:100%;
-          margin-top:15px
-        "
-      >
-        حفظ
-      </button>
-
-    `
-  );
-
-  $("#saveInvSet").onclick =
-    () => {
-
-      db.settings.currency =
-        $("#iCurrency")
-          .value
-          .trim() ||
-        "ج.م";
-
-      db.settings.tax =
+    const amount =
         Number(
-          $("#iTax")
-            .value
-        ) || 0;
-
-      db.settings.invoiceFooter =
-        $("#iFooter")
-          .value;
-
-      save();
-
-      closeModal();
-
-      render();
-
-      toast(
-        "تم حفظ إعدادات الفاتورة"
-      );
-
-    };
-}
-
-/* =========================================================
-   إعدادات الشكل
-   ========================================================= */
-
-function themeForm() {
-
-  modal(
-
-    "شكل التطبيق",
-
-    `
-
-      <div class="field">
-
-        <label>
-          اللون الرئيسي
-        </label>
-
-        <input
-          id="themeColor"
-          type="color"
-          class="input"
-          value="${db.settings.accent}"
-        >
-
-      </div>
-
-      <div
-        class="note"
-        style="margin-top:12px"
-      >
-        اللون يتم حفظه ويظهر في النظام.
-      </div>
-
-      <button
-        class="btn primary"
-        id="saveTheme"
-        style="
-          width:100%;
-          margin-top:15px
-        "
-      >
-        حفظ
-      </button>
-
-    `
-  );
-
-  $("#saveTheme").onclick =
-    () => {
-
-      db.settings.accent =
-        $("#themeColor")
-          .value;
-
-      save();
-
-      closeModal();
-
-      render();
-
-      toast(
-        "تم تغيير لون النظام"
-      );
-
-    };
-}
-
-/* =========================================================
-   الأمان
-   ========================================================= */
-
-function securityForm() {
-
-  modal(
-
-    "الأمان",
-
-    `
-
-      <div class="field">
-
-        <label>
-          كلمة مرور المدير الجديدة
-        </label>
-
-        <input
-          id="newPass"
-          type="password"
-          class="input"
-          placeholder="4 أحرف أو أكثر"
-        >
-
-      </div>
-
-      <button
-        class="btn primary"
-        id="savePass"
-        style="
-          width:100%;
-          margin-top:15px
-        "
-      >
-        تغيير كلمة المرور
-      </button>
-
-    `
-  );
-
-  $("#savePass").onclick =
-    () => {
-
-      const password =
-        $("#newPass")
-          .value;
-
-      if (
-        password.length < 4
-      ) {
-
-        return toast(
-          "كلمة المرور قصيرة"
+            prompt("المبلغ:", "0")
         );
 
-      }
+    if (!amount || amount <= 0)
+        return;
 
-      db.settings.adminPassword =
-        password;
+    db.expenses.push({
 
-      save();
+        id: Date.now(),
 
-      closeModal();
+        name,
 
-      toast(
-        "تم تغيير كلمة المرور"
-      );
+        amount,
 
-    };
-}
-
-/* =========================================================
-   إدارة البيانات
-   ========================================================= */
-
-function dataForm() {
-
-  modal(
-
-    "إدارة البيانات",
-
-    `
-
-      <div class="note">
-
-        يمكنك أخذ نسخة كاملة من
-        المنتجات والعملاء والفواتير
-        والمصروفات والإعدادات.
-
-      </div>
-
-      <div
-        class="actions"
-        style="margin-top:15px"
-      >
-
-        <button
-          class="btn primary"
-          id="exportNow"
-        >
-          تصدير نسخة احتياطية
-        </button>
-
-        <button
-          class="btn"
-          id="importNow"
-        >
-          استرجاع نسخة
-        </button>
-
-        <button
-          class="btn danger"
-          id="factory"
-        >
-          ضبط المصنع
-        </button>
-
-      </div>
-
-    `
-  );
-
-  $("#exportNow").onclick =
-    backup;
-
-  $("#importNow").onclick =
-    () => {
-
-      $("#restoreInput")
-        .click();
-
-      closeModal();
-
-    };
-
-  $("#factory").onclick =
-    () => {
-
-      secure(() => {
-
-        if (
-          !confirm(
-            "سيتم حذف بيانات البرنامج الحالية.\nهل أنت متأكد؟"
-          )
-        ) {
-          return;
-        }
-
-        localStorage.removeItem(
-          KEY
-        );
-
-        db =
-          cloneDefaults();
-
-        save();
-
-        closeModal();
-
-        render();
-
-        toast(
-          "تمت إعادة ضبط البرنامج"
-        );
-
-      });
-
-    };
-}
-
-/* =========================================================
-   النسخة الاحتياطية
-   ========================================================= */
-
-function backup() {
-
-  try {
-
-    const content =
-      JSON.stringify(
-        db,
-        null,
-        2
-      );
-
-    const blob =
-      new Blob(
-        [content],
-        {
-          type:
-            "application/json"
-        }
-      );
-
-    const url =
-      URL.createObjectURL(
-        blob
-      );
-
-    const link =
-      document.createElement(
-        "a"
-      );
-
-    link.href =
-      url;
-
-    link.download =
-      `orange-store-backup-${new Date()
-        .toISOString()
-        .slice(0, 10)}.json`;
-
-    document.body.appendChild(
-      link
-    );
-
-    link.click();
-
-    link.remove();
-
-    URL.revokeObjectURL(
-      url
-    );
-
-    toast(
-      "تم إنشاء النسخة الاحتياطية"
-    );
-
-  } catch (error) {
-
-    console.error(
-      error
-    );
-
-    toast(
-      "تعذر إنشاء النسخة"
-    );
-
-  }
-}
-
-/* =========================================================
-   الاسترجاع
-   ========================================================= */
-
-$("#backupBtn").onclick =
-  backup;
-
-$("#restoreBtn").onclick =
-  () =>
-    $("#restoreInput").click();
-
-$("#restoreInput").onchange =
-  event => {
-
-    const file =
-      event.target.files[0];
-
-    if (!file) {
-      return;
-    }
-
-    const reader =
-      new FileReader();
-
-    reader.onload =
-      () => {
-
-        try {
-
-          const imported =
-            JSON.parse(
-              reader.result
-            );
-
-          db =
-            normalizeDB(
-              imported
-            );
-
-          save();
-
-          render();
-
-          toast(
-            "تم استرجاع النسخة بنجاح"
-          );
-
-        } catch (error) {
-
-          console.error(
-            error
-          );
-
-          toast(
-            "ملف النسخة غير صالح"
-          );
-
-        }
-
-        event.target.value =
-          "";
-
-      };
-
-    reader.readAsText(
-      file
-    );
-  };
-
-/* =========================================================
-   قفل البرنامج
-   ========================================================= */
-
-$("#lockBtn").onclick =
-  () => {
-
-    secure(() => {
-
-      document.body.innerHTML = `
-
-        <div
-          style="
-            min-height:100vh;
-            display:grid;
-            place-items:center;
-            background:#071018;
-            color:#fff;
-            font-family:Arial;
-          "
-        >
-
-          <div
-            class="panel"
-            style="
-              text-align:center;
-              width:320px;
-            "
-          >
-
-            <div
-              class="brand-logo"
-              style="
-                margin:auto;
-                margin-bottom:15px;
-              "
-            >
-              ${
-                esc(
-                  (
-                    db.settings.storeName ||
-                    "OR"
-                  )
-                    .slice(0, 2)
-                    .toUpperCase()
-                )
-              }
-            </div>
-
-            <h2>
-              ${esc(
-                db.settings.storeName
-              )}
-            </h2>
-
-            <p class="muted">
-              النظام مقفول
-            </p>
-
-            <button
-              class="btn primary"
-              id="unlock"
-            >
-              فتح النظام
-            </button>
-
-          </div>
-
-        </div>
-
-      `;
-
-      $("#unlock").onclick =
-        () => {
-
-          location.reload();
-
-        };
+        date:
+            new Date()
+                .toLocaleString("ar-EG")
 
     });
 
-  };
+    saveData();
+
+    renderPage();
+
+}
+
+
+function deleteExpense(index) {
+
+    if (!confirm("حذف المصروف؟"))
+        return;
+
+    db.expenses.splice(index,1);
+
+    saveData();
+
+    renderPage();
+
+}
+
 
 /* =========================================================
-   الساعة
+   REPORTS
+   ========================================================= */
+
+function renderReports(content) {
+
+    const sales =
+        db.invoices.reduce(
+            (sum,x) =>
+                sum + Number(x.total),
+            0
+        );
+
+    const expenses =
+        db.expenses.reduce(
+            (sum,x) =>
+                sum + Number(x.amount),
+            0
+        );
+
+    const profit =
+        sales - expenses;
+
+    content.innerHTML = `
+
+        <div class="grid cards">
+
+            <div class="card stat">
+
+                <div class="label">
+                    المبيعات
+                </div>
+
+                <div class="value accent">
+                    ${money(sales)}
+                </div>
+
+            </div>
+
+            <div class="card stat">
+
+                <div class="label">
+                    المصروفات
+                </div>
+
+                <div class="value danger">
+                    ${money(expenses)}
+                </div>
+
+            </div>
+
+            <div class="card stat">
+
+                <div class="label">
+                    صافي النتيجة
+                </div>
+
+                <div class="value ${
+                    profit >= 0
+                        ? "ok"
+                        : "danger"
+                }">
+
+                    ${money(profit)}
+
+                </div>
+
+            </div>
+
+            <div class="card stat">
+
+                <div class="label">
+                    عدد الفواتير
+                </div>
+
+                <div class="value">
+                    ${db.invoices.length}
+                </div>
+
+            </div>
+
+        </div>
+
+        <br>
+
+        <div class="panel">
+
+            <div class="section-head">
+
+                <h2>📊 تقرير المبيعات</h2>
+
+                <button
+                    class="btn"
+                    onclick="window.print()">
+
+                    🖨 طباعة التقرير
+
+                </button>
+
+            </div>
+
+            <p>
+                إجمالي المبيعات:
+                <b>${money(sales)}</b>
+            </p>
+
+            <p>
+                إجمالي المصروفات:
+                <b>${money(expenses)}</b>
+            </p>
+
+            <p>
+                الصافي:
+                <b>${money(profit)}</b>
+            </p>
+
+        </div>
+
+    `;
+
+}
+
+
+/* =========================================================
+   SETTINGS
+   ========================================================= */
+
+function renderSettings(content) {
+
+    content.innerHTML = `
+
+        <div class="settings-grid grid">
+
+            <div class="card setting-card">
+
+                <h3>🏪 بيانات المحل</h3>
+
+                <br>
+
+                <input
+                    id="storeName"
+                    class="input"
+                    placeholder="اسم المحل"
+                    value="${escapeAttr(
+                        db.settings.storeName
+                    )}"
+                >
+
+                <br><br>
+
+                <input
+                    id="storePhone"
+                    class="input"
+                    placeholder="رقم الهاتف"
+                    value="${escapeAttr(
+                        db.settings.phone
+                    )}"
+                >
+
+                <br><br>
+
+                <input
+                    id="storeAddress"
+                    class="input"
+                    placeholder="العنوان"
+                    value="${escapeAttr(
+                        db.settings.address
+                    )}"
+                >
+
+                <br><br>
+
+                <button
+                    class="btn primary"
+                    onclick="saveStoreSettings()">
+
+                    💾 حفظ
+
+                </button>
+
+            </div>
+
+
+            <div class="card setting-card">
+
+                <h3>🔐 كلمة المرور</h3>
+
+                <br>
+
+                <input
+                    id="oldPassword"
+                    class="input"
+                    type="password"
+                    placeholder="كلمة المرور الحالية"
+                >
+
+                <br><br>
+
+                <input
+                    id="newPassword"
+                    class="input"
+                    type="password"
+                    placeholder="كلمة المرور الجديدة"
+                >
+
+                <br><br>
+
+                <button
+                    class="btn primary"
+                    onclick="changePassword()">
+
+                    🔑 تغيير كلمة المرور
+
+                </button>
+
+            </div>
+
+
+            <div class="card setting-card danger-zone">
+
+                <h3>⚠️ منطقة الخطر</h3>
+
+                <br>
+
+                <button
+                    class="btn danger"
+                    onclick="resetSystem()">
+
+                    🗑 تصفير النظام بالكامل
+
+                </button>
+
+                <p class="muted">
+                    سيتم حذف المنتجات والعملاء
+                    والفواتير والمصروفات.
+                </p>
+
+            </div>
+
+        </div>
+
+    `;
+
+}
+
+
+function saveStoreSettings() {
+
+    db.settings.storeName =
+        document
+            .getElementById("storeName")
+            .value
+            .trim()
+            || "ORANGE STORE";
+
+    db.settings.phone =
+        document
+            .getElementById("storePhone")
+            .value
+            .trim();
+
+    db.settings.address =
+        document
+            .getElementById("storeAddress")
+            .value
+            .trim();
+
+    saveData();
+
+    toast("✅ تم حفظ بيانات المحل");
+
+}
+
+
+function changePassword() {
+
+    const oldPassword =
+        document
+            .getElementById("oldPassword")
+            .value;
+
+    const newPassword =
+        document
+            .getElementById("newPassword")
+            .value;
+
+    if (oldPassword !== getPassword()) {
+
+        toast("❌ كلمة المرور الحالية غير صحيحة");
+
+        return;
+
+    }
+
+    if (newPassword.length < 4) {
+
+        toast(
+            "❌ كلمة المرور يجب أن تكون 4 أحرف على الأقل"
+        );
+
+        return;
+
+    }
+
+    setPassword(newPassword);
+
+    document
+        .getElementById("oldPassword")
+        .value = "";
+
+    document
+        .getElementById("newPassword")
+        .value = "";
+
+    toast("✅ تم تغيير كلمة المرور");
+
+}
+
+
+function resetSystem() {
+
+    if (
+        !confirm(
+            "⚠️ سيتم حذف كل البيانات. هل أنت متأكد؟"
+        )
+    )
+        return;
+
+    db = structuredClone(defaultData);
+
+    saveData();
+
+    cart = [];
+
+    renderPage();
+
+    toast("🗑 تم تصفير النظام");
+
+}
+
+
+/* =========================================================
+   BACKUP
+   ========================================================= */
+
+document
+    .getElementById("backupBtn")
+    .addEventListener("click", () => {
+
+        const backup = {
+
+            data: db,
+
+            exportedAt:
+                new Date()
+                    .toISOString()
+
+        };
+
+        const blob =
+            new Blob(
+                [
+                    JSON.stringify(
+                        backup,
+                        null,
+                        2
+                    )
+                ],
+                {
+                    type:
+                        "application/json"
+                }
+            );
+
+        const url =
+            URL.createObjectURL(blob);
+
+        const a =
+            document.createElement("a");
+
+        a.href = url;
+
+        a.download =
+            "orange-store-backup.json";
+
+        a.click();
+
+        URL.revokeObjectURL(url);
+
+        toast("✅ تم إنشاء النسخة الاحتياطية");
+
+    });
+
+
+/* =========================================================
+   RESTORE
+   ========================================================= */
+
+document
+    .getElementById("restoreBtn")
+    .addEventListener("click", () => {
+
+        document
+            .getElementById("restoreInput")
+            .click();
+
+    });
+
+
+document
+    .getElementById("restoreInput")
+    .addEventListener("change", event => {
+
+        const file =
+            event.target.files[0];
+
+        if (!file) return;
+
+        const reader =
+            new FileReader();
+
+        reader.onload = () => {
+
+            try {
+
+                const backup =
+                    JSON.parse(
+                        reader.result
+                    );
+
+                if (!backup.data) {
+
+                    throw new Error(
+                        "ملف غير صالح"
+                    );
+
+                }
+
+                if (
+                    !confirm(
+                        "استبدال البيانات الحالية؟"
+                    )
+                )
+                    return;
+
+                db = backup.data;
+
+                saveData();
+
+                renderPage();
+
+                toast(
+                    "✅ تم استرجاع النسخة"
+                );
+
+            } catch (error) {
+
+                toast(
+                    "❌ ملف النسخة الاحتياطية غير صالح"
+                );
+
+            }
+
+        };
+
+        reader.readAsText(file);
+
+    });
+
+
+/* =========================================================
+   MODAL
+   ========================================================= */
+
+function openModal() {
+
+    document
+        .getElementById("modal")
+        .classList.remove("hidden");
+
+}
+
+
+function closeModal() {
+
+    document
+        .getElementById("modal")
+        .classList.add("hidden");
+
+}
+
+
+document
+    .getElementById("modalClose")
+    .addEventListener(
+        "click",
+        closeModal
+    );
+
+
+document
+    .getElementById("modal")
+    .addEventListener(
+        "click",
+        e => {
+
+            if (
+                e.target.id === "modal"
+            ) {
+                closeModal();
+            }
+
+        }
+    );
+
+
+/* =========================================================
+   HELPERS
+   ========================================================= */
+
+function money(value) {
+
+    return (
+        Number(value || 0)
+            .toLocaleString("ar-EG")
+        + " "
+        + (db.settings.currency || "ج.م")
+    );
+
+}
+
+
+function escapeHtml(value) {
+
+    return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+
+}
+
+
+function escapeAttr(value) {
+
+    return escapeHtml(value);
+
+}
+
+
+function toast(message) {
+
+    const element =
+        document.getElementById("toast");
+
+    element.textContent = message;
+
+    element.classList.add("show");
+
+    setTimeout(() => {
+
+        element.classList.remove("show");
+
+    }, 2500);
+
+}
+
+
+function goTo(page) {
+
+    currentPage = page;
+
+    document
+        .querySelectorAll(".nav-btn")
+        .forEach(button => {
+
+            button.classList.toggle(
+                "active",
+                button.dataset.page === page
+            );
+
+        });
+
+    renderPage();
+
+}
+
+
+/* =========================================================
+   CLOCK
    ========================================================= */
 
 function updateClock() {
 
-  const clock =
-    $("#clock");
+    const clock =
+        document.getElementById("clock");
 
-  if (!clock) {
-    return;
-  }
+    if (!clock) return;
 
-  clock.textContent =
-    new Date()
-      .toLocaleString(
-        "ar-EG"
-      );
+    clock.textContent =
+        new Date()
+            .toLocaleString(
+                "ar-EG",
+                {
+                    dateStyle: "full",
+                    timeStyle: "short"
+                }
+            );
+
 }
 
-setInterval(
-  updateClock,
-  1000
-);
+
+setInterval(updateClock, 1000);
 
 updateClock();
 
-/* =========================================================
-   تشغيل البرنامج
-   ========================================================= */
-
-nav();
-
-render();
 
 /* =========================================================
-   حفظ تلقائي عند إغلاق الصفحة
+   START
    ========================================================= */
 
-window.addEventListener(
-  "beforeunload",
-  () => {
-
-    try {
-      save();
-    } catch {}
-
-  }
+console.log(
+    "ORANGE STORE POS started"
 );
