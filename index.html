@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <meta
+        name="theme-color"
+        content="#ff7a00"
+    >
+
+    <meta
+        name="description"
+        content="ORANGE STORE POS - نظام كاشير وإدارة محل الهواتف"
+    >
+
+    <title>ORANGE STORE POS</title>
+
+    <link
+        rel="stylesheet"
+        href="style.css"
+    >
+</head>
+
+<body>
+
+<!-- =====================================================
+     APPLICATION
+===================================================== -->
+
+<div id="app">
+
+    <!-- =================================================
+         SIDEBAR
+    ================================================== -->
+
+    <aside class="sidebar">
+
+        <div class="brand">
+
+            <div
+                class="brand-logo"
+                id="brandLogo"
+            >
+                OR
+            </div>
+
+            <div class="brand-info">
+
+                <strong id="brandName">
+                    ORANGE STORE
+                </strong>
+
+                <small>
+                    POS • إدارة المحل
+                </small>
+
+            </div>
+
+        </div>
+
+
+        <!-- Navigation -->
+
+        <nav
+            id="nav"
+            class="navigation"
+        >
+
+            <button
+                class="nav-btn active"
+                data-page="dashboard"
+            >
+                <span class="nav-icon">⌂</span>
+                <span>الرئيسية</span>
+            </button>
+
+
+            <button
+                class="nav-btn"
+                data-page="sales"
+            >
+                <span class="nav-icon">🧾</span>
+                <span>المبيعات</span>
+            </button>
+
+
+            <button
+                class="nav-btn"
+                data-page="products"
+            >
+                <span class="nav-icon">📦</span>
+                <span>المنتجات</span>
+            </button>
+
+
+            <button
+                class="nav-btn"
+                data-page="customers"
+            >
+                <span class="nav-icon">👥</span>
+                <span>العملاء</span>
+            </button>
+
+
+            <button
+                class="nav-btn"
+                data-page="invoices"
+            >
+                <span class="nav-icon">🧾</span>
+                <span>الفواتير</span>
+            </button>
+
+
+            <button
+                class="nav-btn"
+                data-page="expenses"
+            >
+                <span class="nav-icon">💸</span>
+                <span>المصروفات</span>
+            </button>
+
+
+            <button
+                class="nav-btn"
+                data-page="reports"
+            >
+                <span class="nav-icon">📊</span>
+                <span>التقارير</span>
+            </button>
+
+
+            <button
+                class="nav-btn"
+                data-page="settings"
+            >
+                <span class="nav-icon">⚙</span>
+                <span>الإعدادات</span>
+            </button>
+
+        </nav>
+
+
+        <!-- Sidebar Footer -->
+
+        <div class="side-footer">
+
+            <strong>
+                Orange Store
+            </strong>
+
+            <small>
+                نظام كاشير احترافي
+            </small>
+
+        </div>
+
+    </aside>
+
+
+    <!-- =================================================
+         MAIN
+    ================================================== -->
+
+    <main class="main">
+
+        <!-- =================================================
+             TOP BAR
+        ================================================== -->
+
+        <header class="topbar">
+
+            <div class="top-title">
+
+                <div
+                    class="page-title"
+                    id="pageTitle"
+                >
+                    الرئيسية
+                </div>
+
+                <div
+                    class="muted"
+                    id="clock"
+                >
+                    جاري تحميل الوقت...
+                </div>
+
+            </div>
+
+
+            <div class="top-actions">
+
+                <!-- Backup -->
+
+                <button
+                    class="icon-btn"
+                    id="backupBtn"
+                    title="نسخة احتياطية"
+                    type="button"
+                >
+                    ⬇
+                </button>
+
+
+                <!-- Restore -->
+
+                <button
+                    class="icon-btn"
+                    id="restoreBtn"
+                    title="استرجاع نسخة احتياطية"
+                    type="button"
+                >
+                    ⬆
+                </button>
+
+
+                <input
+                    type="file"
+                    id="restoreInput"
+                    accept=".json,application/json"
+                    hidden
+                >
+
+
+                <!-- Lock -->
+
+                <button
+                    class="avatar"
+                    id="lockBtn"
+                    title="قفل النظام"
+                    type="button"
+                >
+                    A
+                </button>
+
+            </div>
+
+        </header>
+
+
+        <!-- =================================================
+             CONTENT
+        ================================================== -->
+
+        <section id="content"></section>
+
+    </main>
+
+</div>
+
+
+<!-- =====================================================
+     MODAL
+===================================================== -->
+
+<div
+    id="modal"
+    class="modal hidden"
+>
+
+    <div class="modal-card">
+
+        <div class="modal-head">
+
+            <h3 id="modalTitle">
+                ORANGE STORE
+            </h3>
+
+            <button
+                id="modalClose"
+                type="button"
+                aria-label="إغلاق"
+            >
+                ×
+            </button>
+
+        </div>
+
+
+        <div id="modalBody"></div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     TOAST
+===================================================== -->
+
+<div id="toast"></div>
+
+
+<!-- =====================================================
+     LOGIN SCREEN
+===================================================== -->
+
+<div
+    id="loginScreen"
+    class="login-screen hidden"
+>
+
+    <div class="login-card">
+
+        <div
+            class="login-logo"
+            id="loginLogo"
+        >
+            OR
+        </div>
+
+
+        <h1 id="loginStoreName">
+            ORANGE STORE
+        </h1>
+
+
+        <p class="login-subtitle">
+            نظام الكاشير وإدارة المحل
+        </p>
+
+
+        <div class="login-form">
+
+            <label for="loginPassword">
+                كلمة مرور المدير
+            </label>
+
+
+            <input
+                id="loginPassword"
+                class="input"
+                type="password"
+                placeholder="أدخل كلمة المرور"
+                autocomplete="current-password"
+            >
+
+
+            <button
+                id="loginBtn"
+                class="btn primary login-btn"
+                type="button"
+            >
+                🔐 دخول للنظام
+            </button>
+
+
+            <div
+                id="loginError"
+                class="login-error"
+            ></div>
+
+        </div>
+
+
+        <div class="login-footer">
+            ORANGE STORE POS
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     LOCK SCREEN
+===================================================== -->
+
+<div
+    id="lockScreen"
+    class="lock-screen hidden"
+>
+
+    <div class="lock-card">
+
+        <div
+            class="lock-logo"
+            id="lockLogo"
+        >
+            OR
+        </div>
+
+
+        <h2 id="lockStoreName">
+            ORANGE STORE
+        </h2>
+
+
+        <p>
+            النظام مقفول
+        </p>
+
+
+        <input
+            id="unlockPassword"
+            class="input"
+            type="password"
+            placeholder="كلمة مرور المدير"
+        >
+
+
+        <button
+            id="unlockBtn"
+            class="btn primary"
+            type="button"
+        >
+            🔓 فتح النظام
+        </button>
+
+
+        <div
+            id="unlockError"
+            class="login-error"
+        ></div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     JAVASCRIPT
+===================================================== -->
+
+<script src="script.js"></script>
+
+</body>
+</html>
